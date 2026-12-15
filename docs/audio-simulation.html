@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>Audio, Simulation &amp; Networking | Stationeers Sensory Kit</title>
+	<meta name="description" content="API reference for SensoryAudioMixers, SensoryAudioBundle, SensoryAudioController, CardiacBpmModel, SensoryCurves, SensoryAudioMessage, and SensoryPatches in Stationeers Sensory Kit.">
+	<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+	<a class="skip-link" href="#main-content">Skip to main content</a>
+
+	<header class="site-header">
+		<div class="header-inner">
+			<a class="site-brand" href="./index.html">Stationeers Sensory Kit</a>
+			<nav class="primary-nav" aria-label="Primary">
+				<ul>
+					<li><a href="./index.html">Overview</a></li>
+					<li><a href="./host-config.html">Host, Config &amp; Visuals</a></li>
+					<li><a href="./audio-simulation.html" aria-current="page">Audio, Simulation &amp; Networking</a></li>
+				</ul>
+			</nav>
+		</div>
+	</header>
+
+	<main id="main-content" class="page-layout">
+		<aside class="page-toc" aria-label="On this page">
+			<p class="page-toc-title">On this page</p>
+			<ul>
+				<li><a href="#sensory-audio-mixers"><code>SensoryAudioMixers</code></a></li>
+				<li><a href="#sensory-audio-bundle"><code>SensoryAudioBundle</code></a></li>
+				<li><a href="#sensory-audio-controller"><code>SensoryAudioController</code></a></li>
+				<li><a href="#simulation">Simulation &amp; State</a></li>
+				<li><a href="#networking">Multiplayer Networking</a></li>
+				<li><a href="#patches">Harmony Patches</a></li>
+			</ul>
+		</aside>
+
+		<div class="page-content">
+			<section class="page-intro">
+				<h1>Audio, Simulation &amp; Networking</h1>
+				<p class="lead">
+					Stationeers mixer-group resolution, CAB-safe AssetBundle audio loading, 4-channel audio arbitration,
+					pure-maths physiological/Droid simulation, 12-byte <code>LaunchPadBooster</code> remote audio cues,
+					and vanilla breathing/vocal patches.
+				</p>
+			</section>
+
+			<section aria-labelledby="sensory-audio-mixers">
+				<h2 id="sensory-audio-mixers"><code>SensoryAudioMixers</code></h2>
+				<p class="decl">public static class SensoryAudioMixers &middot; Stationeers.SensoryKit &middot; src/Audio/SensoryAudioMixers.cs</p>
+				<p>
+					Resolves and caches Stationeers' <code>SFX</code> (falling back to <code>Master</code> or
+					<code>StatusUpdates.Instance.Audio</code>), <code>External</code>, and <code>Occluded</code>
+					<code>AudioMixerGroup</code>s so custom <code>AudioSource</code>s honour vanilla volume sliders and
+					occlusion effects.
+				</p>
+				<div tabindex="0" role="region" aria-labelledby="tbl-mixers" class="table-wrapper">
+					<table>
+						<caption id="tbl-mixers">SensoryAudioMixers members</caption>
+						<thead>
+							<tr>
+								<th scope="col">Member</th>
+								<th scope="col">Returns</th>
+								<th scope="col">Behaviour</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td data-label="Member"><code>Sfx</code> / <code>External</code> / <code>Occluded</code></td>
+								<td data-label="Returns"><code>AudioMixerGroup</code></td>
+								<td data-label="Behaviour">Lazily resolves and returns the corresponding Stationeers mixer group.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>EnsureResolved()</code></td>
+								<td data-label="Returns"><code>bool</code></td>
+								<td data-label="Behaviour">Populates cached mixer references from <code>AudioManager.MixerGroups</code>, returning <code>true</code> once <code>Sfx</code> is available.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>Reset()</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Clears cached mixer references on world unload or plugin shutdown.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<section aria-labelledby="sensory-audio-bundle">
+				<h2 id="sensory-audio-bundle"><code>SensoryAudioBundle</code></h2>
+				<p class="decl">internal static class SensoryAudioBundle &middot; Stationeers.SensoryKit &middot; src/Audio/SensoryAudioBundle.cs</p>
+				<p>
+					Delegates embedded AssetBundle loading to <code>Stationeers.PrefabKit.EmbeddedBundleHandle</code>
+					with sentinel clip <code>"heartbeat_s1"</code>. When multiple mods embed the same sensory audio
+					bundle, later mods reuse the already-loaded bundle without Unity CAB archive collisions and only
+					the owning mod unloads it on teardown.
+				</p>
+			</section>
+
+			<section aria-labelledby="sensory-audio-controller">
+				<h2 id="sensory-audio-controller"><code>SensoryAudioController</code> &amp; <code>SensoryProceduralAudio</code></h2>
+				<p class="decl">internal sealed partial class SensoryAudioController &middot; Stationeers.SensoryKit &middot; src/Audio/</p>
+				<p>
+					Four-channel audio arbiter (Single Vocal Tract, Visceral BPM Heartbeat/Tinnitus, Physical Surface
+					Contact, and Electronics/Geiger/Droid) plus 3D multiplayer remote cue playback with vacuum-gap ray
+					sampling, thin-atmosphere attenuation, closed-helmet muffling, and
+					<code>GameAudioSource.OcclusionLayerMask</code> line-of-sight raycasts. Uses
+					<code>ModKit.ThingLifetime.IsAlive()</code> for source/listener lifetime guards and preloads all
+					AssetBundle clips via <code>clip.LoadAudioData()</code>. <code>SensoryProceduralAudio</code>
+					synthesises 44.1 kHz PCM fallbacks for Geiger clicks, click-free dual-sine tinnitus, S1/S2
+					heartbeats, VHF two-tone incoming beeps, and Quindar PTT pips.
+				</p>
+			</section>
+
+			<section aria-labelledby="simulation">
+				<h2 id="simulation">Simulation &amp; State</h2>
+				<p class="decl">CardiacBpmModel, SensoryCurves, SensoryStateTracker, PlayerStateHelper &middot; src/Simulation/</p>
+				<div tabindex="0" role="region" aria-labelledby="tbl-simulation" class="table-wrapper">
+					<table>
+						<caption id="tbl-simulation">Simulation modules</caption>
+						<thead>
+							<tr>
+								<th scope="col">Type</th>
+								<th scope="col">Role</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td data-label="Type"><code>CardiacBpmModel</code> &amp; <code>OrganicBpmInputs</code></td>
+								<td data-label="Role">Pure-maths heart-rate model driven by hypoxia, hypercapnia, trauma, exertion, and thermal stress via an <code>OrganicBpmInputs</code> struct.</td>
+							</tr>
+							<tr>
+								<td data-label="Type"><code>SensoryCurves</code></td>
+								<td data-label="Role">Pure 3-stage progressive symptom severity curves with asymmetric rise/recovery hysteresis.</td>
+							</tr>
+							<tr>
+								<td data-label="Type"><code>SensoryStateTracker</code> &amp; <code>SensorySnapshot</code></td>
+								<td data-label="Role">Per-frame physiological, Droid, and worn-gear damage tracker producing an immutable snapshot for audio and visuals.</td>
+							</tr>
+							<tr>
+								<td data-label="Type"><code>PlayerStateHelper</code></td>
+								<td data-label="Role">Shared queries for helmet seal, suit state, optics, storm intensity, and organic vs Droid species.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<section aria-labelledby="networking">
+				<h2 id="networking">Multiplayer Networking</h2>
+				<p class="decl">public enum SensoryCueKind / public sealed class SensoryAudioMessage : INetworkMessage &middot; src/Networking/</p>
+				<p>
+					Broadcasts external cues audible to nearby players (<code>DryCough</code>, <code>ColdShiver</code>,
+					<code>BruteHit</code>, <code>BurnSizzle</code>, <code>DroidServo</code>, <code>DroidFault</code>)
+					as a 12-byte <code>LaunchPadBooster</code> <code>INetworkMessage</code> dispatched via
+					<code>ModKit</code>'s <code>SendToPeers()</code>. Server-side <code>Process(long hostId)</code>
+					verifies entity ownership, applies a 0.18 s per-<code>(hostId, CueKind)</code> rate limit, and
+					relays via <code>this.SendAll(hostId)</code>. Internal cues (heartbeat, tinnitus, Geiger, visor
+					static) stay local.
+				</p>
+			</section>
+
+			<section aria-labelledby="patches">
+				<h2 id="patches">Harmony Patches</h2>
+				<p class="decl">SensoryPatches &middot; src/Patches/SensoryPatches.cs</p>
+				<p>
+					Patches <code>Human.UpdateBreathingAudio</code>, <code>Human.UpdateBreathingState</code>, and
+					<code>Human.PlayBreathAudio</code> for metabolic-stress calming, cold/heat thermal breathing, and
+					single-airway vocal arbitration. All patches automatically no-op on headless servers or when
+					<code>SensoryHost.IsYielded</code> is <code>true</code>.
+				</p>
+			</section>
+		</div>
+	</main>
+
+	<footer class="site-footer">
+		<div class="footer-inner">
+			<p>Stationeers Sensory Kit &middot; Namespace <code>Stationeers.SensoryKit</code> &middot; MIT Licence</p>
+		</div>
+	</footer>
+	<script defer src="./search-index.js"></script>
+	<script defer src="./search.js"></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-core.min.js" data-manual></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-clike.min.js"></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-csharp.min.js"></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-markup.min.js"></script>
+	<script>
+		document.addEventListener("DOMContentLoaded", function () {
+			if (!window.Prism) {
+				return;
+			}
+			document.querySelectorAll("td:first-child > code").forEach(function (el) {
+				if (!el.querySelector("a") && !el.className) {
+					el.className = "language-csharp";
+				}
+			});
+			Prism.highlightAll();
+		});
+	</script>
+</body>
+</html>

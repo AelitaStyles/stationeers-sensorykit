@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>Overview | Stationeers Sensory Kit</title>
+	<meta name="description" content="Source-only MSBuild package for Stationeers BepInEx and StationeersLaunchPad mods: progressive 3-stage physiological and Droid sensory feedback, cardiac BPM simulation, 4-channel audio arbitration, scene-space visual overlays, and 3D multiplayer audio cues.">
+	<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+	<a class="skip-link" href="#main-content">Skip to main content</a>
+
+	<header class="site-header">
+		<div class="header-inner">
+			<a class="site-brand" href="./index.html">Stationeers Sensory Kit</a>
+			<nav class="primary-nav" aria-label="Primary">
+				<ul>
+					<li><a href="./index.html" aria-current="page">Overview</a></li>
+					<li><a href="./host-config.html">Host, Config &amp; Visuals</a></li>
+					<li><a href="./audio-simulation.html">Audio, Simulation &amp; Networking</a></li>
+				</ul>
+			</nav>
+		</div>
+	</header>
+
+	<main id="main-content" class="page-layout">
+		<aside class="page-toc" aria-label="On this page">
+			<p class="page-toc-title">On this page</p>
+			<ul>
+				<li><a href="#modules">Modules</a></li>
+				<li><a href="#installation">Installation</a></li>
+				<li><a href="#quick-start">Quick start</a></li>
+				<li><a href="#audio-bundle">Embedded audio bundle</a></li>
+				<li><a href="#invariants">Design invariants</a></li>
+			</ul>
+		</aside>
+
+		<div class="page-content">
+			<section class="page-intro">
+				<h1>Stationeers Sensory Kit</h1>
+				<p class="lead">
+					MSBuild source package (<code>net48</code>, <code>LangVersion latest</code>) providing progressive
+					3-stage physiological and Droid sensory feedback: cardiac BPM simulation, 4-channel audio
+					arbitration, scene-space visual symptom overlays, 3D multiplayer audio cues, and
+					load-order-independent companion-mod yielding. Imported as a <code>.props</code> file so the C#
+					sources compile straight into your mod DLL with no extra Workshop dependency and no BepInEx
+					assembly version clashes.
+				</p>
+			</section>
+
+			<section aria-labelledby="modules">
+				<h2 id="modules">Modules</h2>
+				<div tabindex="0" role="region" aria-labelledby="modules-caption" class="table-wrapper">
+					<table>
+						<caption id="modules-caption">Modules in Stationeers.SensoryKit</caption>
+						<thead>
+							<tr>
+								<th scope="col">Area</th>
+								<th scope="col">Key types</th>
+								<th scope="col">Reference</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td data-label="Area">Core &amp; Visuals</td>
+								<td data-label="Key types"><code><a href="./host-config.html#sensory-host">SensoryHost</a></code>, <code><a href="./host-config.html#sensory-feedback-controller">SensoryFeedbackController</a></code>, <code><a href="./host-config.html#sensory-visual-overlay">SensoryVisualOverlay</a></code></td>
+								<td data-label="Reference"><a href="./host-config.html">Host, Config &amp; Visuals</a></td>
+							</tr>
+							<tr>
+								<td data-label="Area">Configuration</td>
+								<td data-label="Key types"><code><a href="./host-config.html#sensory-config">SensoryPreset</a></code>, <code><a href="./host-config.html#sensory-config">SensoryConfig</a></code></td>
+								<td data-label="Reference"><a href="./host-config.html#sensory-config">Host, Config &amp; Visuals</a></td>
+							</tr>
+							<tr>
+								<td data-label="Area">Audio</td>
+								<td data-label="Key types"><code><a href="./audio-simulation.html#sensory-audio-mixers">SensoryAudioMixers</a></code>, <code><a href="./audio-simulation.html#sensory-audio-bundle">SensoryAudioBundle</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryAudioController</a></code>, <code>SensoryProceduralAudio</code></td>
+								<td data-label="Reference"><a href="./audio-simulation.html#sensory-audio-mixers">Audio, Simulation &amp; Networking</a></td>
+							</tr>
+							<tr>
+								<td data-label="Area">Simulation</td>
+								<td data-label="Key types"><code><a href="./audio-simulation.html#simulation">CardiacBpmModel</a></code>, <code>SensoryCurves</code>, <code>SensoryStateTracker</code>, <code>SensorySnapshot</code>, <code>PlayerStateHelper</code></td>
+								<td data-label="Reference"><a href="./audio-simulation.html#simulation">Audio, Simulation &amp; Networking</a></td>
+							</tr>
+							<tr>
+								<td data-label="Area">Networking &amp; Patches</td>
+								<td data-label="Key types"><code><a href="./audio-simulation.html#networking">SensoryCueKind</a></code>, <code>SensoryAudioMessage</code>, <code>SensoryNetwork</code>, <code>SensoryAudioCodec</code>, <code><a href="./audio-simulation.html#patches">SensoryPatches</a></code></td>
+								<td data-label="Reference"><a href="./audio-simulation.html#networking">Audio, Simulation &amp; Networking</a></td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<section aria-labelledby="installation">
+				<h2 id="installation">Installation</h2>
+				<p>
+					<code>StationeersSensoryKit.props</code> requires sibling imports for
+					<code>StationeersModKit.props</code> and <code>StationeersPrefabKit.props</code>, plus a
+					<code>LaunchPadBooster</code> reference:
+				</p>
+				<pre><code class="language-xml">&lt;PropertyGroup&gt;
+	&lt;StationeersModKitDir Condition="'$(StationeersModKitDir)' == ''"&gt;../stationeers-modkit&lt;/StationeersModKitDir&gt;
+	&lt;StationeersPrefabKitDir Condition="'$(StationeersPrefabKitDir)' == ''"&gt;../stationeers-prefabkit&lt;/StationeersPrefabKitDir&gt;
+	&lt;StationeersSensoryKitDir Condition="'$(StationeersSensoryKitDir)' == ''"&gt;../stationeers-sensorykit&lt;/StationeersSensoryKitDir&gt;
+&lt;/PropertyGroup&gt;
+
+&lt;Import Project="$(StationeersModKitDir)/StationeersModKit.props" Condition="Exists('$(StationeersModKitDir)/StationeersModKit.props')" /&gt;
+&lt;Import Project="$(StationeersPrefabKitDir)/StationeersPrefabKit.props" Condition="Exists('$(StationeersPrefabKitDir)/StationeersPrefabKit.props')" /&gt;
+&lt;Import Project="$(StationeersSensoryKitDir)/StationeersSensoryKit.props" Condition="Exists('$(StationeersSensoryKitDir)/StationeersSensoryKit.props')" /&gt;</code></pre>
+			</section>
+
+			<section aria-labelledby="quick-start">
+				<h2 id="quick-start">Quick start</h2>
+				<p>
+					Initialise <code>SensoryHost</code> once from your plugin's <code>Awake()</code> after clearing
+					<code>ModLifecycle</code>. A primary medical mod passes <code>shouldYield: null</code>; a fallback
+					mod passes a probe returning <code>true</code> when the primary mod is loaded:
+				</p>
+				<pre><code class="language-csharp">using BepInEx;
+using HarmonyLib;
+using LaunchPadBooster;
+using LaunchPadBooster.Networking;
+using Stationeers.ModKit;
+using Stationeers.SensoryKit;
+
+namespace ExampleMedicalMod;
+
+[BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+public sealed class ExamplePlugin : BaseUnityPlugin {
+	public const string PluginGuid = "uk.example.stationeers.medical";
+	public const string PluginName = "Example Medical";
+	public const string PluginVersion = "1.0.0";
+
+	internal static readonly ModLifecycle Lifecycle = new();
+	private Harmony _harmony;
+
+	private void Awake() {
+		var boosterMod = new Mod(PluginGuid, PluginVersion);
+		boosterMod.Networking.Required = true;
+		boosterMod.Networking.VersionValidator = VersionValidators.SameMinor(boosterMod);
+
+		Lifecycle.Clear();
+		SensoryHost.Initialise(Logger, Config, Lifecycle, boosterMod, shouldYield: null);
+
+		_harmony = new Harmony(PluginGuid);
+		_harmony.PatchAll();
+		Lifecycle.Patch(_harmony, ex =&gt; Logger.LogError($"Lifecycle error: {ex}"));
+	}
+}</code></pre>
+			</section>
+
+			<section aria-labelledby="audio-bundle">
+				<h2 id="audio-bundle">Embedded audio bundle</h2>
+				<p>
+					Consuming mods may ship an optional embedded Unity AssetBundle at
+					<code>&lt;AssemblyName&gt;.Assets.&lt;assemblyname lower case&gt;.assets</code> (for example
+					<code>MaydayMedical.Assets.maydaymedical.assets</code>). <code>SensoryAudioBundle</code> loads it
+					via <code>PrefabKit</code>'s <code>EmbeddedBundleHandle</code> with sentinel clip
+					<code>"heartbeat_s1"</code> so multiple mods shipping the same audio bundle never collide on
+					Unity's CAB archive name, and only the owning mod unloads it on teardown. When no bundle is
+					embedded, <code>SensoryProceduralAudio</code> synthesises fallbacks for heartbeat, Geiger clicks,
+					comms beeps, and opt-in tinnitus.
+				</p>
+			</section>
+
+			<section aria-labelledby="invariants">
+				<h2 id="invariants">Design invariants</h2>
+				<ul>
+					<li><strong>Load-order-independent yielding:</strong> <code>SensoryHost</code> listens to <code>AppDomain.CurrentDomain.AssemblyLoad</code> (setting a volatile dirty flag) so fallback mods yield with zero per-frame allocations regardless of BepInEx load order.</li>
+					<li><strong>Headless safety:</strong> All audio, AssetBundle loading, visual overlays, and camera post-processing guard against <code>GameManager.IsBatchMode</code>, while server relay timestamps still clear on <code>WorldManager.ClearWorld</code>.</li>
+					<li><strong>Camera baseline restoration:</strong> <code>SensoryVisualOverlay</code> gates camera motion to standing first-person and restores vanilla <code>CameraColorControl</code> and <code>CameraVignette</code> baselines on pause, disable, yield, or teardown.</li>
+					<li><strong>Per-mod network isolation:</strong> <code>SensoryAudioMessage</code> is a 12-byte <code>LaunchPadBooster</code> <code>INetworkMessage</code> dispatched via <code>ModKit</code>'s <code>SendToPeers()</code> and scoped per mod by LaunchPadBooster's registry.</li>
+				</ul>
+			</section>
+		</div>
+	</main>
+
+	<footer class="site-footer">
+		<div class="footer-inner">
+			<p>Stationeers Sensory Kit &middot; Namespace <code>Stationeers.SensoryKit</code> &middot; MIT Licence</p>
+		</div>
+	</footer>
+	<script defer src="./search-index.js"></script>
+	<script defer src="./search.js"></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-core.min.js" data-manual></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-clike.min.js"></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-csharp.min.js"></script>
+	<script defer src="https://cdn.jsdelivr.net/npm/prismjs@1.30.0/components/prism-markup.min.js"></script>
+	<script>
+		document.addEventListener("DOMContentLoaded", function () {
+			if (!window.Prism) {
+				return;
+			}
+			document.querySelectorAll("td:first-child > code").forEach(function (el) {
+				if (!el.querySelector("a") && !el.className) {
+					el.className = "language-csharp";
+				}
+			});
+			Prism.highlightAll();
+		});
+	</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Copyright (c) 2026 Aelita Styles
+  SPDX-License-Identifier: MIT
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<IsPackable>false</IsPackable>
+		<IsTestProject>true</IsTestProject>
+		<LangVersion>latest</LangVersion>
+		<Nullable>disable</Nullable>
+		<ImplicitUsings>disable</ImplicitUsings>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+		<PackageReference Include="xunit" Version="2.9.3" />
+		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+		</PackageReference>
+	</ItemGroup>
+
+	<ItemGroup>
+		<Compile Include="..\src\Simulation\CardiacBpmModel.cs" Link="Production\CardiacBpmModel.cs" />
+		<Compile Include="..\src\Simulation\SensoryCurves.cs" Link="Production\SensoryCurves.cs" />
+		<Compile Include="..\src\Audio\SensoryProceduralAudio.cs" Link="Production\SensoryProceduralAudio.cs" />
+		<Compile Include="..\src\Networking\SensoryAudioCodec.cs" Link="Production\SensoryAudioCodec.cs" />
+	</ItemGroup>
+</Project>
