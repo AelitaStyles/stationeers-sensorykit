@@ -1,18 +1,11 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using System;
 using Assets.Scripts;
-using Assets.Scripts.Atmospherics;
-using Assets.Scripts.GridSystem;
-using Assets.Scripts.Inventory;
-using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Entities;
-using Assets.Scripts.Sound;
-using Assets.Scripts.UI;
-using Assets.Scripts.Util;
-using CharacterCustomisation;
 using UnityEngine;
-using UnityEngine.Audio;
+using Object = UnityEngine.Object;
 
 namespace Stationeers.SensoryKit;
 
@@ -27,16 +20,15 @@ namespace Stationeers.SensoryKit;
 /// Also models source-to-listener atmospheric pressure, vacuum gaps, helmet visor muffling, and wall/room
 /// occlusion for 3D multiplayer cues.
 /// </summary>
-internal sealed partial class SensoryAudioController {
+internal sealed partial class SensoryAudioController : IDisposable {
 	private static readonly int BreathOutJumpLandHash = Animator.StringToHash("BreathOut_JumpLand");
 	private static readonly int FemaleBreathOutJumpLandHash = Animator.StringToHash("FemaleBreathOut_JumpLand");
 	private static readonly int BreathOutLastBreathHash = Animator.StringToHash("BreathOutLastBreath");
 
-	private const float RemoteMaxAudibleRange = 18f;
-	private const float RemoteMaxAudibleRangeSq = RemoteMaxAudibleRange * RemoteMaxAudibleRange;
-	private const float FullAtmosPressureKpa = 3.0f;
-	private const float VacuumCutoffKpa = 0.20f;
 	private const float MinSharedVocalGapSeconds = 9.5f;
+
+	private readonly SensoryAudioResources _resources = new();
+	private readonly SensoryRemoteCuePlayer _remotePlayer = new();
 
 	private GameObject _host;
 	private AudioSource _vocalSource;
@@ -49,31 +41,9 @@ internal sealed partial class SensoryAudioController {
 	private AudioSource _commsStaticLoop;
 	private AudioSource _droidHumLoop;
 	private AudioSource _tinnitusLoop;
-	private GameObject _remote3DHost;
-	private AudioSource _remote3DSource;
+	private AudioSource[] _allLocalSources;
+	private AudioSource[] _oneShotSources;
 
-	private AudioMixerGroup _sfxGroup;
-	private AudioMixerGroup _externalGroup;
-	private AudioMixerGroup _occludedGroup;
-
-	// Cached clips (bundle + procedural fallbacks)
-	private AudioClip _hbS1;
-	private AudioClip _hbS2;
-	private AudioClip _stomachRumble;
-	private AudioClip _coldShiver;
-	private AudioClip[] _coughFemClips;
-	private AudioClip[] _coughMascClips;
-	private AudioClip[] _burnClips;
-	private AudioClip[] _bruteClips;
-	private AudioClip _droidServo;
-	private AudioClip _suitColdBoot;
-	private AudioClip _geigerClick;
-	private AudioClip _tinnitusClip;
-	private AudioClip _commsRxBeep;
-	private AudioClip _commsTxPip;
-
-	private bool _clipsLoaded;
-	private bool _mixerAssigned;
 	private float _hungerTimer = 18f;
 	private float _thirstTimer = 22f;
 	private float _coldTimer = 10f;
@@ -91,8 +61,6 @@ internal sealed partial class SensoryAudioController {
 	private bool _pendingShiver;
 	private float _pendingCoughVol;
 	private float _pendingShiverVol;
-	private bool _pendingIsFemale;
-	private float _pendingMasterVol;
 
 	private static SensoryAudioController _activeInstance;
 	private static float _suppressBreathUntil;
@@ -112,36 +80,47 @@ internal sealed partial class SensoryAudioController {
 		return _activeInstance.TryFirePendingVocalCue(human);
 	}
 
+	/// <summary>Registers <paramref name="instance"/> as the active local controller for breath-patch callbacks.</summary>
+	private static void SetActiveInstance(SensoryAudioController instance) => _activeInstance = instance;
+
+	/// <summary>Clears the active controller reference if it still points to <paramref name="instance"/>.</summary>
+	private static void ClearActiveInstanceIfMatches(SensoryAudioController instance) {
+		if (ReferenceEquals(_activeInstance, instance)) {
+			_activeInstance = null;
+		}
+	}
+
+	/// <summary>Clears the vocal-tract breath suppression timestamp.</summary>
+	private static void ResetBreathSuppression() => _suppressBreathUntil = 0f;
+
 	/// <summary>
 	/// Creates the audio host, 2D anatomical/hardware sources, and 3D remote source if not yet built.
 	/// </summary>
-	public void Initialize(Transform parent) {
+	public void Initialise(Transform parent) {
 		if (GameManager.IsBatchMode || _host != null) return;
 
 		_host = new GameObject("SensoryKit_SensoryAudio");
 		_host.transform.SetParent(parent, worldPositionStays: false);
-		_activeInstance = this;
+		SetActiveInstance(this);
 
-		_vocalSource = Create2DSource(_host, loop: false);
-		_heartbeatSource = Create2DSource(_host, loop: false);
-		_oneShot = Create2DSource(_host, loop: false);
-		_pitchedOneShot = Create2DSource(_host, loop: false);
-		_surfaceSource = Create2DSource(_host, loop: false);
-		_bootSource = Create2DSource(_host, loop: false);
-		_visorStaticLoop = Create2DSource(_host, loop: true);
-		_commsStaticLoop = Create2DSource(_host, loop: true);
-		_droidHumLoop = Create2DSource(_host, loop: true);
-		_tinnitusLoop = Create2DSource(_host, loop: true);
+		_vocalSource = SensoryAudioResources.Create2DSource(_host, loop: false);
+		_heartbeatSource = SensoryAudioResources.Create2DSource(_host, loop: false);
+		_oneShot = SensoryAudioResources.Create2DSource(_host, loop: false);
+		_pitchedOneShot = SensoryAudioResources.Create2DSource(_host, loop: false);
+		_surfaceSource = SensoryAudioResources.Create2DSource(_host, loop: false);
+		_bootSource = SensoryAudioResources.Create2DSource(_host, loop: false);
+		_visorStaticLoop = SensoryAudioResources.Create2DSource(_host, loop: true);
+		_commsStaticLoop = SensoryAudioResources.Create2DSource(_host, loop: true);
+		_droidHumLoop = SensoryAudioResources.Create2DSource(_host, loop: true);
+		_tinnitusLoop = SensoryAudioResources.Create2DSource(_host, loop: true);
 
-		_remote3DHost = new GameObject("SensoryKit_SensoryRemote3DAudio");
-		_remote3DHost.transform.SetParent(_host.transform, worldPositionStays: false);
-		_remote3DSource = _remote3DHost.AddComponent<AudioSource>();
-		_remote3DSource.playOnAwake = false;
-		_remote3DSource.loop = false;
-		_remote3DSource.spatialBlend = 1f;
-		_remote3DSource.minDistance = 1.2f;
-		_remote3DSource.maxDistance = RemoteMaxAudibleRange;
-		_remote3DSource.rolloffMode = AudioRolloffMode.Logarithmic;
+		_oneShotSources = new[] { _vocalSource, _heartbeatSource, _oneShot, _pitchedOneShot, _surfaceSource, _bootSource };
+		_allLocalSources = new[] {
+			_vocalSource, _heartbeatSource, _oneShot, _pitchedOneShot, _surfaceSource, _bootSource,
+			_visorStaticLoop, _commsStaticLoop, _droidHumLoop, _tinnitusLoop
+		};
+
+		_remotePlayer.Initialise(_host.transform);
 	}
 
 	/// <summary>
@@ -163,10 +142,8 @@ internal sealed partial class SensoryAudioController {
 			: 0.85f;
 		if (masterVol <= 0.001f) return;
 
-		EnsureClipsLoaded();
-		EnsureMixerAssigned();
-
-		AudioClip clip = isLocal ? _commsTxPip : _commsRxBeep;
+		EnsureAudioReady();
+		AudioClip clip = isLocal ? _resources.CommsTxPip : _resources.CommsRxBeep;
 		if (clip == null) return;
 
 		float baseGain = isLocal ? 0.16f : 0.28f;
@@ -184,13 +161,18 @@ internal sealed partial class SensoryAudioController {
 		float masterVol = SensoryConfig.EffectiveSensoryAudioVolume;
 		if (masterVol <= 0.001f) return;
 
-		EnsureClipsLoaded();
-		EnsureMixerAssigned();
-		if (_suitColdBoot == null) return;
+		EnsureAudioReady();
+		if (_resources.SuitColdBoot == null) return;
 
 		_bootSource.pitch = isRobot ? 0.94f : 1.0f;
-		_bootSource.PlayOneShot(_suitColdBoot, 0.22f * masterVol);
+		_bootSource.PlayOneShot(_resources.SuitColdBoot, 0.22f * masterVol);
 	}
+
+	/// <summary>
+	/// Plays a broadcast external sensory cue at <paramref name="sourceHuman"/>'s world position in 3D space.
+	/// </summary>
+	public void PlayRemoteCue(Human sourceHuman, SensoryCueKind cueKind, byte variant, float pitch, float volume) =>
+		_remotePlayer.PlayRemoteCue(sourceHuman, cueKind, variant, pitch, volume, _resources, EnsureAudioReady);
 
 	/// <summary>
 	/// Updates all four audio channels for the current frame.
@@ -204,20 +186,11 @@ internal sealed partial class SensoryAudioController {
 			return;
 		}
 
-		EnsureClipsLoaded();
-		EnsureMixerAssigned();
+		EnsureAudioReady();
 		float clampedDt = Mathf.Min(dt, 0.1f);
+		AdvanceCooldowns(clampedDt);
 
-		_sharedVocalCooldown = Mathf.Max(0f, _sharedVocalCooldown - clampedDt);
-		_burnCooldown = Mathf.Max(0f, _burnCooldown - clampedDt);
-		_bruteCooldown = Mathf.Max(0f, _bruteCooldown - clampedDt);
-		_droidFaultCooldown = Mathf.Max(0f, _droidFaultCooldown - clampedDt);
-		_commsCrackleTimer = Mathf.Max(0f, _commsCrackleTimer - clampedDt);
-
-		bool voiceAlertSpeaking = StatusUpdates.Instance != null
-			&& StatusUpdates.Instance.Audio != null
-			&& StatusUpdates.Instance.Audio.isPlaying;
-		float calloutDuck = voiceAlertSpeaking ? 0.62f : 1.0f;
+		float calloutDuck = SensoryAudioAcoustics.IsSuitVoiceAlertSpeaking() ? 0.62f : 1.0f;
 
 		if (!snap.IsRobot) {
 			SyncVocalMixerToBreathChannel(human);
@@ -232,27 +205,46 @@ internal sealed partial class SensoryAudioController {
 		TickTinnitusAudio(in snap, clampedDt, masterVol);
 	}
 
+	/// <summary>Ensures clips are loaded/preloaded and mixer groups are bound to all audio sources.</summary>
+	private void EnsureAudioReady() {
+		_resources.EnsureClipsLoaded(_visorStaticLoop, _commsStaticLoop, _droidHumLoop, _tinnitusLoop);
+		_resources.EnsureMixerAssigned(_allLocalSources, _remotePlayer.Source);
+	}
+
+	/// <summary>Decrements per-channel refractory cooldowns by <paramref name="clampedDt"/>.</summary>
+	private void AdvanceCooldowns(float clampedDt) {
+		_sharedVocalCooldown = Mathf.Max(0f, _sharedVocalCooldown - clampedDt);
+		_burnCooldown = Mathf.Max(0f, _burnCooldown - clampedDt);
+		_bruteCooldown = Mathf.Max(0f, _bruteCooldown - clampedDt);
+		_droidFaultCooldown = Mathf.Max(0f, _droidFaultCooldown - clampedDt);
+		_commsCrackleTimer = Mathf.Max(0f, _commsCrackleTimer - clampedDt);
+	}
+
 	/// <summary>
 	/// Stops all looping sources and resets airway/cooldown state on world unload.
 	/// </summary>
 	public void ClearSessionState() {
-		StopLoop(_visorStaticLoop);
-		StopLoop(_commsStaticLoop);
-		StopLoop(_droidHumLoop);
-		StopLoop(_tinnitusLoop);
-		if (_vocalSource != null && _vocalSource.isPlaying) _vocalSource.Stop();
-		if (_heartbeatSource != null && _heartbeatSource.isPlaying) _heartbeatSource.Stop();
-		if (_oneShot != null && _oneShot.isPlaying) _oneShot.Stop();
-		if (_pitchedOneShot != null && _pitchedOneShot.isPlaying) _pitchedOneShot.Stop();
-		if (_surfaceSource != null && _surfaceSource.isPlaying) _surfaceSource.Stop();
-		if (_bootSource != null && _bootSource.isPlaying) _bootSource.Stop();
-		if (_remote3DSource != null && _remote3DSource.isPlaying) _remote3DSource.Stop();
+		SensoryAudioResources.StopLoop(_visorStaticLoop);
+		SensoryAudioResources.StopLoop(_commsStaticLoop);
+		SensoryAudioResources.StopLoop(_droidHumLoop);
+		SensoryAudioResources.StopLoop(_tinnitusLoop);
+		StopAllOneShotSources();
+		_remotePlayer.Stop();
 
-		_mixerAssigned = false;
-		_sfxGroup = null;
-		_externalGroup = null;
-		_occludedGroup = null;
-		SensoryAudioMixers.Reset();
+		_resources.ClearMixerState();
+		ResetSessionTimers();
+	}
+
+	/// <summary>Stops every non-looping local audio source currently playing.</summary>
+	private void StopAllOneShotSources() {
+		if (_oneShotSources == null) return;
+		for (int i = 0; i < _oneShotSources.Length; i++) {
+			SensoryAudioResources.StopIfPlaying(_oneShotSources[i]);
+		}
+	}
+
+	/// <summary>Resets all episodic timers, cooldowns, pending vocal reflexes, and tinnitus level.</summary>
+	private void ResetSessionTimers() {
 		_hungerTimer = 18f;
 		_thirstTimer = 22f;
 		_coldTimer = 10f;
@@ -268,7 +260,7 @@ internal sealed partial class SensoryAudioController {
 		_submersionCrackleTimer = 4f;
 		_pendingCough = false;
 		_pendingShiver = false;
-		_suppressBreathUntil = 0f;
+		ResetBreathSuppression();
 	}
 
 	/// <summary>
@@ -276,22 +268,7 @@ internal sealed partial class SensoryAudioController {
 	/// </summary>
 	public void Dispose() {
 		ClearSessionState();
-		DestroyProceduralClip(ref _geigerClick);
-		DestroyProceduralClip(ref _tinnitusClip);
-		DestroyProceduralClip(ref _commsRxBeep);
-		DestroyProceduralClip(ref _commsTxPip);
-		if (_hbS1 != null && _hbS1.name.StartsWith("SensoryKit_Proc_")) DestroyProceduralClip(ref _hbS1);
-		if (_hbS2 != null && _hbS2.name.StartsWith("SensoryKit_Proc_")) DestroyProceduralClip(ref _hbS2);
-		_hbS1 = null;
-		_hbS2 = null;
-		_stomachRumble = null;
-		_coldShiver = null;
-		_droidServo = null;
-		_suitColdBoot = null;
-		_coughFemClips = null;
-		_coughMascClips = null;
-		_burnClips = null;
-		_bruteClips = null;
+		_resources.Dispose();
 
 		if (_host != null) {
 			Object.Destroy(_host);
@@ -307,15 +284,9 @@ internal sealed partial class SensoryAudioController {
 		_commsStaticLoop = null;
 		_droidHumLoop = null;
 		_tinnitusLoop = null;
-		_remote3DHost = null;
-		_remote3DSource = null;
-		_sfxGroup = null;
-		_externalGroup = null;
-		_occludedGroup = null;
-		if (ReferenceEquals(_activeInstance, this)) {
-			_activeInstance = null;
-		}
-		_clipsLoaded = false;
-		_mixerAssigned = false;
+		_allLocalSources = null;
+		_oneShotSources = null;
+		_remotePlayer.ClearReferences();
+		ClearActiveInstanceIfMatches(this);
 	}
 }

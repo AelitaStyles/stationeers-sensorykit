@@ -171,32 +171,33 @@ public static class SensoryConfig {
 	/// Binds all sensory entries into <paramref name="config"/>.
 	/// </summary>
 	public static void Bind(ConfigFile config) {
+		if (config == null) return;
 		ActiveSensoryPreset = config.Bind(
 			"Sensory",
 			"SensoryPreset",
 			SensoryPreset.Standard,
-			"Health and damage feedback preset: Off, Accessible, Standard, FullImmersion, AudioOnly, VisualOnly, or Custom."
+			"Sensory preset: Off, Accessible, Standard, FullImmersion, AudioOnly, VisualOnly, or Custom."
 		);
 
 		SensoryAudioVolume = config.Bind(
 			"Sensory",
 			"AudioVolume",
 			DefaultLevel,
-			new ConfigDescription("Volume for sensory health audio.", new AcceptableValueRange<float>(0.0f, 1.0f))
+			new ConfigDescription("Sensory audio volume.", new AcceptableValueRange<float>(0.0f, 1.0f))
 		);
 
 		SensoryVisualIntensity = config.Bind(
 			"Sensory",
 			"VisualIntensity",
 			DefaultLevel,
-			new ConfigDescription("Intensity for sensory visual overlays.", new AcceptableValueRange<float>(0.0f, 1.0f))
+			new ConfigDescription("Sensory visual overlay intensity.", new AcceptableValueRange<float>(0.0f, 1.0f))
 		);
 
-		CustomSensoryAudio = config.Bind("Sensory.Custom", "EnableAudio", true, "Enable sensory health audio (Custom preset).");
-		CustomSensoryVisuals = config.Bind("Sensory.Custom", "EnableVisuals", true, "Enable sensory visual overlays (Custom preset).");
-		CustomSensoryTinnitus = config.Bind("Sensory.Custom", "EnableTinnitus", false, "Enable ear ringing on heavy stun (Custom preset).");
-		CustomSensoryMotionEffects = config.Bind("Sensory.Custom", "EnableMotionEffects", true, "Enable camera impact flinch, cold tremor, heat sway, and Droid gimbal recoil (Custom preset).");
-		CustomSensoryRadiationFlashes = config.Bind("Sensory.Custom", "EnableRadiationFlashes", true, "Enable radiation pixel flashes, Droid H-sync glitch lines, and brownout flicker (Custom preset).");
+		CustomSensoryAudio = config.Bind("Sensory.Custom", "EnableAudio", true, "Enable sensory audio (Custom preset).");
+		CustomSensoryVisuals = config.Bind("Sensory.Custom", "EnableVisuals", true, "Enable visual overlays (Custom preset).");
+		CustomSensoryTinnitus = config.Bind("Sensory.Custom", "EnableTinnitus", false, "Enable tinnitus on heavy stun (Custom preset).");
+		CustomSensoryMotionEffects = config.Bind("Sensory.Custom", "EnableMotionEffects", true, "Enable impact flinch, cold tremor, heat sway, and Droid gimbal recoil (Custom preset).");
+		CustomSensoryRadiationFlashes = config.Bind("Sensory.Custom", "EnableRadiationFlashes", true, "Enable radiation flashes, Droid H-sync glitches, and brownout flicker (Custom preset).");
 	}
 
 	/// <summary>

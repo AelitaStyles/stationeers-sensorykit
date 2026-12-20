@@ -17,6 +17,7 @@ internal static class SensoryCurves {
 	/// Moves a symptom severity towards <paramref name="target"/> using asymmetric onset vs recovery rates.
 	/// </summary>
 	public static float SmoothSymptom(float current, float target, float dt, float onsetRate, float recoverRate) {
+		if (dt <= 0f) return current;
 		float rate = target > current ? onsetRate : recoverRate;
 		return Mathf.MoveTowards(current, target, rate * dt);
 	}
@@ -151,8 +152,10 @@ internal static class SensoryCurves {
 	/// <summary>
 	/// Computes Droid power strain target severity in [0, 1].
 	/// </summary>
-	public static float ComputeDroidPowerTarget(bool isDead, bool onCapacitor, float batteryRatio) =>
-		isDead ? 0f : (onCapacitor ? 1f : Mathf.InverseLerp(0.25f, 0.0f, batteryRatio));
+	public static float ComputeDroidPowerTarget(bool isDead, bool onCapacitor, float batteryRatio) {
+		if (isDead) return 0f;
+		return onCapacitor ? 1f : Mathf.InverseLerp(0.25f, 0.0f, batteryRatio);
+	}
 
 	/// <summary>
 	/// Computes Droid hull/subsystem damage target severity in [0, 1].

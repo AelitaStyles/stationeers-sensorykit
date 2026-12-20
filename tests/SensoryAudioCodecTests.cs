@@ -50,6 +50,12 @@ public sealed class SensoryAudioCodecTests {
 		Assert.Equal(1f, SensoryAudioCodec.DecodeVolume(255), precision: 5);
 	}
 
+	[Fact]
+	public void PitchAndVolumeQuantisation_HandleNaNSafely() {
+		Assert.Equal(128, SensoryAudioCodec.EncodePitch(float.NaN));
+		Assert.Equal(0, SensoryAudioCodec.EncodeVolume(float.NaN));
+	}
+
 	[Theory]
 	[InlineData(0, SensoryCueKind.None)]
 	[InlineData(1, SensoryCueKind.DryCough)]

@@ -19,6 +19,10 @@ public sealed class SensoryCurvesTests {
 		// Overshoot guard
 		float snapped = SensoryCurves.SmoothSymptom(0.95f, 1.0f, 1.0f, onsetRate: 0.45f, recoverRate: 0.14f);
 		Assert.Equal(1.0f, snapped, precision: 4);
+
+		// Non-positive dt guard (never moves away from target)
+		Assert.Equal(0.4f, SensoryCurves.SmoothSymptom(0.4f, 1.0f, 0f, onsetRate: 0.45f, recoverRate: 0.14f), precision: 4);
+		Assert.Equal(0.4f, SensoryCurves.SmoothSymptom(0.4f, 1.0f, -0.5f, onsetRate: 0.45f, recoverRate: 0.14f), precision: 4);
 	}
 
 	[Fact]

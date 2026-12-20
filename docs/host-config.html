@@ -5,7 +5,7 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="color-scheme" content="light dark">
 	<title>Host, Config &amp; Visuals | Stationeers Sensory Kit</title>
-	<meta name="description" content="API reference for SensoryHost, SensoryPreset, SensoryConfig, SensoryFeedbackController, and SensoryVisualOverlay in Stationeers Sensory Kit.">
+	<meta name="description" content="API reference for SensoryHost, SensoryPreset, SensoryConfig, SensoryFeedbackController, SensoryVisualOverlay, SensoryCameraEffects, and EcgWaveformGraphic in Stationeers Sensory Kit.">
 	<link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -40,8 +40,8 @@
 			<section class="page-intro">
 				<h1>Host, Config &amp; Visuals</h1>
 				<p class="lead">
-					Entry-point wiring, load-order-independent companion yielding, shared BepInEx presets and sliders,
-					runtime coordination, and 5-channel scene-space visual symptom overlays.
+					Entry-point wiring, companion yielding, <code>[Sensory]</code> BepInEx configuration, runtime host,
+					scene-space visual overlays, and ECG oscilloscope.
 				</p>
 			</section>
 
@@ -49,9 +49,8 @@
 				<h2 id="sensory-host"><code>SensoryHost</code></h2>
 				<p class="decl">public static class SensoryHost &middot; Stationeers.SensoryKit &middot; src/Core/SensoryHost.cs</p>
 				<p>
-					Wires configuration binding, LaunchPadBooster message registration, <code>ModLifecycle</code>
-					world-clear/shutdown hooks, companion-mod yielding, and the persistent
-					<code>SensoryFeedbackController</code>.
+					Wires config binding, LaunchPadBooster message registration, <code>ModLifecycle</code> world-clear
+					and shutdown hooks, companion yielding, and <code>SensoryFeedbackController</code>.
 				</p>
 				<div tabindex="0" role="region" aria-labelledby="tbl-sensoryhost" class="table-wrapper">
 					<table>
@@ -67,12 +66,12 @@
 							<tr>
 								<td data-label="Member"><code>Initialise(ManualLogSource log, ConfigFile config, ModLifecycle lifecycle, Mod mod, Func&lt;bool&gt; shouldYield = null)</code></td>
 								<td data-label="Returns"><code>void</code></td>
-								<td data-label="Behaviour">Binds <code>SensoryConfig</code>, registers <code>SensoryAudioMessage</code> on <code>mod.Networking</code>, registers <code>OnClearWorld</code> and <code>OnShutdown</code> on <code>lifecycle</code>, subscribes to <code>AppDomain.AssemblyLoad</code> when <code>shouldYield</code> is supplied, and spawns <code>SensoryFeedbackController</code>.</td>
+								<td data-label="Behaviour">Binds <code>SensoryConfig</code>, registers <code>SensoryAudioMessage</code> on <code>mod.Networking</code>, hooks <code>OnClearWorld</code> and <code>OnShutdown</code> on <code>lifecycle</code>, subscribes to <code>AppDomain.AssemblyLoad</code> when <code>shouldYield</code> is non-null, and spawns <code>SensoryFeedbackController</code>.</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>internal bool IsYielded</code></td>
 								<td data-label="Returns"><code>bool</code></td>
-								<td data-label="Behaviour">Thread-safe volatile flag indicating a companion mod owns status-effect audio and visuals so this copy stays idle.</td>
+								<td data-label="Behaviour">Volatile flag set when a companion mod owns sensory audio and visuals, keeping this copy idle.</td>
 							</tr>
 						</tbody>
 					</table>
@@ -83,10 +82,9 @@
 				<h2 id="sensory-config"><code>SensoryPreset</code> &amp; <code>SensoryConfig</code></h2>
 				<p class="decl">public enum SensoryPreset / public static class SensoryConfig &middot; Stationeers.SensoryKit &middot; src/Config/SensoryConfig.cs</p>
 				<p>
-					Shared <code>[Sensory]</code> and <code>[Sensory.Custom]</code> BepInEx configuration supporting
-					seven presets: <code>Off</code>, <code>Accessible</code>, <code>Standard</code> (tinnitus off by
-					default), <code>FullImmersion</code>, <code>AudioOnly</code>, <code>VisualOnly</code>, and
-					<code>Custom</code>.
+					Shared <code>[Sensory]</code> and <code>[Sensory.Custom]</code> BepInEx config. Presets:
+					<code>Off</code>, <code>Accessible</code>, <code>Standard</code> (tinnitus off),
+					<code>FullImmersion</code>, <code>AudioOnly</code>, <code>VisualOnly</code>, <code>Custom</code>.
 				</p>
 				<div tabindex="0" role="region" aria-labelledby="tbl-sensoryconfig" class="table-wrapper">
 					<table>
@@ -102,27 +100,32 @@
 							<tr>
 								<td data-label="Member"><code>ActiveSensoryPreset</code>, <code>SensoryAudioVolume</code>, <code>SensoryVisualIntensity</code></td>
 								<td data-label="Type"><code>ConfigEntry&lt;T&gt;</code></td>
-								<td data-label="Behaviour">Top-level <code>[Sensory]</code> preset selector and master volume/intensity sliders.</td>
+								<td data-label="Behaviour"><code>[Sensory]</code> preset (default <code>Standard</code>) and volume/intensity sliders (default <code>0.85f</code>, range 0 to 1).</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>CustomSensoryAudio</code>, <code>CustomSensoryVisuals</code>, <code>CustomSensoryTinnitus</code>, <code>CustomSensoryMotionEffects</code>, <code>CustomSensoryRadiationFlashes</code></td>
 								<td data-label="Type"><code>ConfigEntry&lt;bool&gt;</code></td>
-								<td data-label="Behaviour">Per-channel overrides under <code>[Sensory.Custom]</code> used when <code>ActiveSensoryPreset == SensoryPreset.Custom</code>.</td>
+								<td data-label="Behaviour">Per-channel toggles under <code>[Sensory.Custom]</code> active when <code>ActiveSensoryPreset == SensoryPreset.Custom</code> (tinnitus defaults to <code>false</code>; others default to <code>true</code>).</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>EffectiveSensoryAudio</code>, <code>EffectiveSensoryVisuals</code>, <code>EffectiveSensoryTinnitus</code>, <code>EffectiveSensoryMotionEffects</code>, <code>EffectiveSensoryRadiationFlashes</code>, <code>EffectiveSensoryAudioVolume</code>, <code>EffectiveSensoryVisualIntensity</code></td>
 								<td data-label="Type"><code>bool</code> / <code>float</code></td>
-								<td data-label="Behaviour">Resolved effective flags and clamped scalars combining the active preset with custom overrides.</td>
+								<td data-label="Behaviour">Resolved flags and clamped scalars combining preset and custom overrides (<code>Accessible</code> scales audio 0.85x, visuals 0.65x; <code>FullImmersion</code> scales visuals 1.15x, clamped to 1).</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>Bind(ConfigFile config)</code> / <code>Reset()</code></td>
 								<td data-label="Type"><code>void</code></td>
-								<td data-label="Behaviour">Binds entries into the consuming mod's BepInEx config file or clears references on shutdown.</td>
+								<td data-label="Behaviour">Binds entries to the mod's <code>ConfigFile</code>, or clears references on shutdown.</td>
 							</tr>
 							<tr>
-								<td data-label="Member"><code>GetPresetFlags(...)</code> / <code>SyncCustomFromPreset(...)</code></td>
+								<td data-label="Member"><code>GetPresetFlags(SensoryPreset preset, out bool audio, out bool visuals, out bool tinnitus, out bool motion, out bool flashes)</code></td>
 								<td data-label="Type"><code>void</code></td>
-								<td data-label="Behaviour">Maps a <code>SensoryPreset</code> to individual boolean channel flags or copies a preset's defaults into the <code>Custom*</code> entries.</td>
+								<td data-label="Behaviour">Returns the boolean channel flags for a named <code>SensoryPreset</code>.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>SyncCustomFromPreset(SensoryPreset preset)</code></td>
+								<td data-label="Type"><code>void</code></td>
+								<td data-label="Behaviour">Copies a non-custom preset's flags into <code>[Sensory.Custom]</code> so switching to <code>Custom</code> starts from matching values.</td>
 							</tr>
 						</tbody>
 					</table>
@@ -133,25 +136,76 @@
 				<h2 id="sensory-feedback-controller"><code>SensoryFeedbackController</code></h2>
 				<p class="decl">internal sealed class SensoryFeedbackController : MonoBehaviour &middot; Stationeers.SensoryKit &middot; src/Core/SensoryFeedbackController.cs</p>
 				<p>
-					<code>[DefaultExecutionOrder(250)]</code> persistent <code>DontDestroyOnLoad</code> coordinator
-					driving <code>SensoryStateTracker</code>, <code>SensoryAudioController</code>, and lazy
-					<code>SensoryVisualOverlay</code> updates each frame. Exposes <code>CurrentSnapshot</code>,
-					<code>NotifySuitVoiceAlertPlaying()</code>, <code>NotifyCommsTransmission(bool)</code>,
-					<code>NotifySuitColdBoot(bool)</code>, <code>PlayRemoteCue(...)</code>,
-					<code>ClearSessionState()</code>, and <code>Shutdown()</code>.
+					<code>[DefaultExecutionOrder(250)]</code> persistent host via
+					<code>ModKit.SingletonHost&lt;SensoryFeedbackController&gt;</code> (<code>&lt;OwnerName&gt;_SensoryHost</code>).
+					Drives <code>SensoryStateTracker</code>, <code>SensoryAudioController</code>, and lazy
+					<code>SensoryVisualOverlay</code> while honouring headless mode, pause, yielding, and world
+					teardown.
 				</p>
+				<div tabindex="0" role="region" aria-labelledby="tbl-feedback-controller" class="table-wrapper">
+					<table>
+						<caption id="tbl-feedback-controller">SensoryFeedbackController members</caption>
+						<thead>
+							<tr>
+								<th scope="col">Member</th>
+								<th scope="col">Returns</th>
+								<th scope="col">Behaviour</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td data-label="Member"><code>CurrentSnapshot</code></td>
+								<td data-label="Returns"><code>SensorySnapshot</code></td>
+								<td data-label="Behaviour">Latest smoothed physiological/Droid snapshot, or <code>default</code> when idle.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>EnsureInitialised()</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Spawns the persistent host on non-headless builds.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>NotifySuitVoiceAlertPlaying()</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Plays a 0.85 s comms crackle if a suit voice alert fires during a solar storm, elevated radiation, or critically low battery.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>NotifyCommsTransmission(bool isLocal)</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Plays the VHF two-tone beep for remote chat or the Quindar PTT release pip for outgoing local chat.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>NotifySuitColdBoot(bool isRobot)</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Plays the cold-boot POST spin-up and beep when a worn suit or Droid powers up from empty.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>PlayRemoteCue(Human sourceHuman, SensoryCueKind cueKind, byte variant, float pitch, float volume)</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Plays a remote player's external cue in 3D space unless headless or yielded.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>ClearSessionState()</code> / <code>Shutdown()</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Resets tracked state, relay timestamps, loops, and overlays on world unload; <code>Shutdown()</code> disposes clips, textures, <code>SensoryAudioBundle</code>, and the host.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
 			</section>
 
 			<section aria-labelledby="sensory-visual-overlay">
-				<h2 id="sensory-visual-overlay"><code>SensoryVisualOverlay</code></h2>
-				<p class="decl">internal sealed class SensoryVisualOverlay &middot; Stationeers.SensoryKit &middot; src/Core/SensoryVisualOverlay.cs</p>
+				<h2 id="sensory-visual-overlay"><code>SensoryVisualOverlay</code> &amp; <code>SensoryCameraEffects</code></h2>
+				<p class="decl">internal sealed class SensoryVisualOverlay : IDisposable / SensoryCameraEffects &middot; Stationeers.SensoryKit &middot; src/Core/SensoryVisualOverlay.cs, SensoryVisualOverlay.Camera.cs</p>
 				<p>
-					5-channel scene-space visual symptom renderer driving Stationeers' <code>CameraVignette</code>
-					(intensity, blur, chromatic aberration), <code>CameraColorControl</code> (saturation, brightness,
-					contrast), a low-order <code>ScreenSpaceOverlay</code> canvas (<code>sortingOrder = -50</code>) for
-					ISO grain, staggered H-sync tear bands, and Bayer CMOS hot-pixels / cosmic-ray phosphenes, plus
-					standing first-person flinch, shiver, and sway. Captures vanilla camera baselines and restores them
-					via <code>RestoreCameraOverrides()</code> on pause, disable, yield, or teardown.
+					5-channel scene-space visual renderer. Combines a <code>ScreenSpaceOverlay</code> canvas
+					(<code>sortingOrder = -50</code>) for ISO grain, staggered H-sync tear bands, and Bayer CMOS
+					hot-pixels or cosmic-ray phosphenes (procedural textures via <code>SensoryOverlayTextures</code>)
+					with <code>SensoryCameraEffects</code>, which drives <code>CameraVignette</code> (intensity, blur,
+					chromatic aberration), <code>CameraColorControl</code> (saturation, brightness, contrast), and
+					standing first-person flinch, shiver, and sway gated by <code>CanApplyCameraMotion()</code>.
+					Captures vanilla camera baselines once per world, restores them via
+					<code>SensoryCameraEffects.RestoreOverrides()</code> on pause, disable, yield, or teardown, and
+					drops them via <code>ClearBaselines()</code> on world unload.
 				</p>
 			</section>
 
@@ -159,10 +213,9 @@
 				<h2 id="ecg-waveform-graphic"><code>EcgWaveformGraphic</code> &amp; <code>WaveformMode</code></h2>
 				<p class="decl">internal sealed class EcgWaveformGraphic : MaskableGraphic &middot; Stationeers.SensoryKit &middot; src/UI/EcgWaveformGraphic.cs</p>
 				<p>
-					Vector <code>MaskableGraphic</code> oscilloscope rendering a resolution-independent sweeping trace
-					with trailing phosphor fade and a bright leading sweep dot. Supports three
-					<code>WaveformMode</code> profiles: <code>Human</code> (P-QRS-T), <code>Zrilian</code> (biphasic
-					pulse), and <code>Robot</code> (Droid digital bus clock).
+					Resolution-independent vector <code>MaskableGraphic</code> oscilloscope with phosphor fade and a
+					bright sweep dot. Profiles: <code>Human</code> (P-QRS-T), <code>Zrilian</code> (biphasic pulse),
+					<code>Robot</code> (Droid digital bus clock).
 				</p>
 				<div tabindex="0" role="region" aria-labelledby="tbl-ecg" class="table-wrapper">
 					<table>
@@ -178,17 +231,17 @@
 							<tr>
 								<td data-label="Member"><code>WaveformMode</code></td>
 								<td data-label="Returns"><code>enum : byte</code></td>
-								<td data-label="Behaviour"><code>Human</code>, <code>Zrilian</code>, or <code>Robot</code> waveform synthesis profile.</td>
+								<td data-label="Behaviour"><code>Human</code>, <code>Zrilian</code>, or <code>Robot</code> waveform profile.</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>Tick(float dt, float bpm, bool flatline, WaveformMode mode, float amplitudeScale = 1f, float noiseLevel = 0f, bool calibrationPulse = false)</code></td>
 								<td data-label="Returns"><code>void</code></td>
-								<td data-label="Behaviour">Advances the sweep cursor at the given BPM and mode, with optional brownout sag, bus jitter, or 1 mV POST calibration square-wave pulse.</td>
+								<td data-label="Behaviour">Advances the sweep at the given BPM and mode, with optional brownout sag, bus jitter, or 1 mV POST calibration square-wave pulse.</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>ClearTrace()</code></td>
 								<td data-label="Returns"><code>void</code></td>
-								<td data-label="Behaviour">Clears the ring buffer and resets the sweep cursor back to empty.</td>
+								<td data-label="Behaviour">Clears the ring buffer and resets the sweep cursor.</td>
 							</tr>
 						</tbody>
 					</table>

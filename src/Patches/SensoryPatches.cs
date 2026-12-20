@@ -36,18 +36,11 @@ internal static class SensoryPatches {
 		private static void Prefix(Human __instance) {
 			_insideBreathingTick = false;
 			_hadRealStressTrigger = true;
-			if (GameManager.IsBatchMode || SensoryHost.IsYielded || !SensoryConfig.EffectiveSensoryAudio) return;
-			if (__instance == null || !ReferenceEquals(__instance, InventoryManager.ParentHuman)) return;
-			if (__instance.SpeciesClass == SpeciesClass.Robot || __instance.State != EntityState.Alive) return;
+			if (!IsActiveLocalOrganic(__instance)) return;
 
 			_insideBreathingTick = true;
 			_savedPreTickStress = __instance.Stress;
-			bool lungDamaged = __instance.OrganLungs != null
-				&& __instance.OrganLungs.DamageEfficiency < __instance._lungsLastDamageEfficiency;
-			bool stunned = __instance.DamageState != null && __instance.DamageState.Stun > 0f;
-			bool criticalHealth = __instance.DamageState != null && __instance.DamageState.TotalRatio > 0.70f;
-
-			_hadRealStressTrigger = CameraController.AlreadyLavaCam || lungDamaged || stunned || criticalHealth;
+			_hadRealStressTrigger = HasRealNonMetabolicStressTrigger(__instance);
 		}
 
 		/// <summary>
@@ -66,6 +59,18 @@ internal static class SensoryPatches {
 		private static Exception Finalizer(Exception __exception) {
 			_insideBreathingTick = false;
 			return __exception;
+		}
+
+		/// <summary>
+		/// Returns <c>true</c> when an acute non-metabolic stressor (lava, active lung damage, stun, or critical trauma)
+		/// justifies vanilla's elevated breathing stress.
+		/// </summary>
+		private static bool HasRealNonMetabolicStressTrigger(Human human) {
+			if (CameraController.AlreadyLavaCam) return true;
+			if (human.OrganLungs != null && human.OrganLungs.DamageEfficiency < human._lungsLastDamageEfficiency) {
+				return true;
+			}
+			return human.DamageState != null && (human.DamageState.Stun > 0f || human.DamageState.TotalRatio > 0.70f);
 		}
 	}
 
@@ -91,42 +96,60 @@ internal static class SensoryPatches {
 		/// </summary>
 		[HarmonyPostfix]
 		private static void Postfix(Human __instance) {
-			if (GameManager.IsBatchMode || SensoryHost.IsYielded || !SensoryConfig.EffectiveSensoryAudio) return;
-			if (__instance == null || !ReferenceEquals(__instance, InventoryManager.ParentHuman)) return;
-			if (__instance.SpeciesClass == SpeciesClass.Robot || __instance.State != EntityState.Alive) return;
+			if (!IsActiveLocalOrganic(__instance)) return;
 
 			BreathingState state = __instance.BreathingState;
-			if (state is BreathingState.NoAir or BreathingState.FirstBreath or BreathingState.Toxin or BreathingState.LowPressure) {
-				return;
-			}
+			if (IsEmergencyAirwayState(state)) return;
 
 			bool sealedHelmet = PlayerStateHelper.GetClosedEvaHelmet(__instance) != null;
 			if (!PlayerStateHelper.TryGetEffectiveTemperatureC(__instance, sealedHelmet, out float tempC)) {
 				return;
 			}
 
-			bool isZrilian = __instance.SpeciesClass == SpeciesClass.Zrilian;
-			float hotThresh = isZrilian ? 62f : 46f;
+			float hotThresh = __instance.SpeciesClass == SpeciesClass.Zrilian ? 62f : 46f;
+			ApplyThermalBreathingState(__instance, state, tempC, hotThresh);
+		}
 
+		/// <summary>
+		/// Returns <c>true</c> for emergency airway states that must never be overridden by thermal breathing logic.
+		/// </summary>
+		private static bool IsEmergencyAirwayState(BreathingState state) =>
+			state is BreathingState.NoAir or BreathingState.FirstBreath or BreathingState.Toxin or BreathingState.LowPressure;
+
+		/// <summary>
+		/// Demotes cold-only stressed panting back to calm/exertion breathing and engages stressed panting in high heat.
+		/// </summary>
+		private static void ApplyThermalBreathingState(Human human, BreathingState state, float tempC, float hotThresh) {
 			// If vanilla forced Stressed solely due to < -10 °C cold (no heat, no acute stress, no overpressure),
 			// step back to Exertion/Relaxed so Humans shiver cleanly and Zrilians enter calm cold brumation.
 			if (state == BreathingState.Stressed) {
-				bool overpressure = __instance.BreathingAtmosphere != null
-					&& __instance.BreathingAtmosphere.PressureGassesAndLiquids > Chemistry.Limits.PressureMaximumSafe;
-				bool genuineHyperventilation = tempC > hotThresh || __instance.Stress > 0.1f || overpressure;
-				if (!genuineHyperventilation) {
-					__instance.BreathingState = __instance.Exertion >= 0.7f
+				if (!HasGenuineHyperventilation(human, tempC, hotThresh)) {
+					human.BreathingState = human.Exertion >= 0.7f
 						? BreathingState.Exertion
 						: BreathingState.Relaxed;
 				}
 				return;
 			}
 
-			if (tempC > hotThresh
-				&& state is BreathingState.Relaxed or BreathingState.Exertion or BreathingState.ToExertion or BreathingState.ToRelaxed) {
-				__instance.BreathingState = BreathingState.Stressed;
+			if (tempC > hotThresh && IsCalmBreathingState(state)) {
+				human.BreathingState = BreathingState.Stressed;
 			}
 		}
+
+		/// <summary>
+		/// Returns <c>true</c> when heat, acute stress, or breathing overpressure legitimately drives hyperventilation.
+		/// </summary>
+		private static bool HasGenuineHyperventilation(Human human, float tempC, float hotThresh) {
+			bool overpressure = human.BreathingAtmosphere != null
+				&& human.BreathingAtmosphere.PressureGassesAndLiquids > Chemistry.Limits.PressureMaximumSafe;
+			return tempC > hotThresh || human.Stress > 0.1f || overpressure;
+		}
+
+		/// <summary>
+		/// Returns <c>true</c> for non-stressed normal breathing states eligible for heatstroke promotion.
+		/// </summary>
+		private static bool IsCalmBreathingState(BreathingState state) =>
+			state is BreathingState.Relaxed or BreathingState.Exertion or BreathingState.ToExertion or BreathingState.ToRelaxed;
 	}
 
 	/// <summary>
@@ -141,26 +164,37 @@ internal static class SensoryPatches {
 		/// </summary>
 		[HarmonyPrefix]
 		private static bool Prefix(Human __instance) {
-			if (GameManager.IsBatchMode || SensoryHost.IsYielded || __instance == null || !ReferenceEquals(__instance, InventoryManager.ParentHuman)) {
+			if (!IsSensoryAudioEnabled() || __instance == null || !ReferenceEquals(__instance, InventoryManager.ParentHuman)) {
 				return true;
 			}
 			if (SensoryAudioController.ShouldHoldBreathAudio) {
 				return false;
 			}
-			if (SensoryAudioController.TryConsumePendingVocalCue(__instance)) {
-				return false;
-			}
-			return true;
+			return !SensoryAudioController.TryConsumePendingVocalCue(__instance);
 		}
 	}
+
+	/// <summary>
+	/// Returns <c>true</c> when this copy of the kit owns local sensory audio on a non-headless client.
+	/// </summary>
+	private static bool IsSensoryAudioEnabled() =>
+		!GameManager.IsBatchMode && !SensoryHost.IsYielded && SensoryConfig.EffectiveSensoryAudio;
+
+	/// <summary>
+	/// Returns <c>true</c> when <paramref name="human"/> is the alive, local, organic player and sensory audio is active.
+	/// </summary>
+	private static bool IsActiveLocalOrganic(Human human) =>
+		IsSensoryAudioEnabled()
+		&& human != null
+		&& ReferenceEquals(human, InventoryManager.ParentHuman)
+		&& human.SpeciesClass != SpeciesClass.Robot
+		&& human.State == EntityState.Alive;
 
 	/// <summary>
 	/// Restores decayed pre-tick stress when empty hunger/hydration was the sole cause of vanilla's <c>Stress = 1</c>.
 	/// </summary>
 	private static void RestoreFalseMetabolicStress(Human human) {
-		if (!_insideBreathingTick || _hadRealStressTrigger || GameManager.IsBatchMode || SensoryHost.IsYielded || !SensoryConfig.EffectiveSensoryAudio) return;
-		if (human == null || !ReferenceEquals(human, InventoryManager.ParentHuman)) return;
-		if (human.SpeciesClass == SpeciesClass.Robot || human.State != EntityState.Alive) return;
+		if (!_insideBreathingTick || _hadRealStressTrigger || !IsActiveLocalOrganic(human)) return;
 		if (human.Nutrition <= 0f || human.Hydration <= 0f) {
 			human.Stress = Mathf.Clamp01(_savedPreTickStress - 0.1f * Time.deltaTime);
 		}

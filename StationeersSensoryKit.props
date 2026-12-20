@@ -9,8 +9,9 @@
 		Usage in your mod's .csproj:
 			<Import Project="../stationeers-sensorykit/StationeersSensoryKit.props" />
 
-		The mod may ship an optional embedded audio bundle named
-		<AssemblyName>.Assets.<assemblyname lower case>.assets (see SensoryAudioBundle).
+		The mod may ship optional embedded .wav audio clips under Assets/Build/Audio/
+		as <AssemblyName>.Assets.Audio.<clip>.wav (loaded via PrefabKit's EmbeddedAssetPack;
+		see SensoryAudioBundle).
 	-->
 	<ItemGroup>
 		<Compile Include="$(MSBuildThisFileDirectory)src/**/*.cs" LinkBase="StationeersSensoryKit" />

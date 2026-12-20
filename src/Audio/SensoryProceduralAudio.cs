@@ -66,12 +66,12 @@ internal static class SensoryProceduralAudio {
 	internal static float[] GenerateFallbackHeartbeatS2Samples() => GenerateHeartbeatThumpSamples(54f, 30f, 0.11f, 0.62f);
 
 	/// <summary>
-	/// Creates a damped low-frequency fallback S1 ("lub") heartbeat thump when the AssetBundle is absent.
+	/// Creates a damped low-frequency fallback S1 ("lub") heartbeat thump when embedded audio is absent.
 	/// </summary>
 	public static AudioClip CreateFallbackHeartbeatS1() => CreateHeartbeatThump("SensoryKit_Proc_HeartbeatS1", 62f, 34f, 0.14f, 0.85f);
 
 	/// <summary>
-	/// Creates a damped low-frequency fallback S2 ("dub") heartbeat thump when the AssetBundle is absent.
+	/// Creates a damped low-frequency fallback S2 ("dub") heartbeat thump when embedded audio is absent.
 	/// </summary>
 	public static AudioClip CreateFallbackHeartbeatS2() => CreateHeartbeatThump("SensoryKit_Proc_HeartbeatS2", 54f, 30f, 0.11f, 0.62f);
 
@@ -119,18 +119,14 @@ internal static class SensoryProceduralAudio {
 
 		for (int i = 0; i < len; i++) {
 			float t = i / (float)SampleRate;
-			float rawNoise = (float)(rng.NextDouble() * 2.0 - 1.0);
-			// Band-limit squelch noise to ~1.2..3.6 kHz walkie-talkie passband
-			lp += 0.36f * (rawNoise - lp);
-			hpOut = 0.86f * (hpOut + lp - hpPrev);
-			hpPrev = lp;
+			float squelchNoise = StepPassbandNoise(rng, ref lp, ref hpPrev, ref hpOut);
 
 			float sample = 0f;
 			// Brief 14 ms VHF squelch-open click + carrier floor
 			if (t < 0.014f) {
-				sample += hpOut * 0.22f * Mathf.Sin((t / 0.014f) * Mathf.PI);
+				sample += squelchNoise * 0.22f * Mathf.Sin((t / 0.014f) * Mathf.PI);
 			} else if (t < 0.156f) {
-				sample += hpOut * 0.03f;
+				sample += squelchNoise * 0.03f;
 			}
 
 			// Pip 1: 1760 Hz (0.012 .. 0.066 s)
@@ -150,7 +146,7 @@ internal static class SensoryProceduralAudio {
 			// 32 ms VHF squelch-close tail (0.154 .. 0.190 s)
 			if (t >= 0.154f && t <= 0.190f) {
 				float u = (t - 0.154f) / 0.036f;
-				sample += hpOut * 0.26f * Mathf.Exp(-4.2f * u) * (1f - u);
+				sample += squelchNoise * 0.26f * Mathf.Exp(-4.2f * u) * (1f - u);
 			}
 
 			data[i] = Mathf.Clamp(sample, -1f, 1f);
@@ -179,19 +175,16 @@ internal static class SensoryProceduralAudio {
 
 		for (int i = 0; i < len; i++) {
 			float t = i / (float)SampleRate;
-			float rawNoise = (float)(rng.NextDouble() * 2.0 - 1.0);
-			lp += 0.36f * (rawNoise - lp);
-			hpOut = 0.86f * (hpOut + lp - hpPrev);
-			hpPrev = lp;
+			float squelchNoise = StepPassbandNoise(rng, ref lp, ref hpPrev, ref hpOut);
 
 			float sample = 0f;
 			if (t <= 0.058f) {
 				float env = SmoothGate(t, 0f, 0.058f, 0.004f, 0.010f);
-				sample += Mathf.Sin(2f * Mathf.PI * 2475f * t) * env * 0.54f + hpOut * 0.025f;
+				sample += Mathf.Sin(2f * Mathf.PI * 2475f * t) * env * 0.54f + squelchNoise * 0.025f;
 			}
 			if (t >= 0.056f && t <= 0.088f) {
 				float u = (t - 0.056f) / 0.032f;
-				sample += hpOut * 0.24f * Mathf.Exp(-4.5f * u) * (1f - u);
+				sample += squelchNoise * 0.24f * Mathf.Exp(-4.5f * u) * (1f - u);
 			}
 
 			data[i] = Mathf.Clamp(sample, -1f, 1f);
@@ -213,6 +206,17 @@ internal static class SensoryProceduralAudio {
 		AudioClip clip = AudioClip.Create(name, data.Length, 1, SampleRate, stream: false);
 		clip.SetData(data, 0);
 		return clip;
+	}
+
+	/// <summary>
+	/// Steps a simple walkie-talkie (~1.2–3.6 kHz) band-pass filter on deterministic white noise.
+	/// </summary>
+	private static float StepPassbandNoise(System.Random rng, ref float lp, ref float hpPrev, ref float hpOut) {
+		float rawNoise = (float)(rng.NextDouble() * 2.0 - 1.0);
+		lp += 0.36f * (rawNoise - lp);
+		hpOut = 0.86f * (hpOut + lp - hpPrev);
+		hpPrev = lp;
+		return hpOut;
 	}
 
 	/// <summary>

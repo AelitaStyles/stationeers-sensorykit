@@ -66,60 +66,97 @@ internal sealed class EcgWaveformGraphic : MaskableGraphic {
 	) {
 		if (dt <= 0f) return;
 
+		UpdateCalibrationTransition(calibrationPulse);
+
+		float clampedDt = Mathf.Min(dt, 0.08f);
+		float prevCursor = _sweepCursor;
+		_sweepCursor = (_sweepCursor + clampedDt * SweepSamplesPerSecond) % SampleCount;
+
+		int targetIndex = Mathf.Clamp(Mathf.FloorToInt(_sweepCursor), 0, SampleCount - 1);
+		if (targetIndex == _lastWrittenIndex) return;
+
+		int stepsToFill = ComputeStepsToFill(targetIndex);
+		float beatsPerSec = ComputeBeatsPerSecond(bpm, flatline, calibrationPulse);
+		WriteSweepSamples(targetIndex, stepsToFill, clampedDt / stepsToFill, beatsPerSec, flatline, mode, amplitudeScale, noiseLevel, calibrationPulse);
+		ClearEraseGap(targetIndex);
+
+		_lastWrittenIndex = targetIndex;
+		if (Mathf.Abs(prevCursor - _sweepCursor) > 1e-6f) {
+			SetVerticesDirty();
+		}
+	}
+
+	/// <summary>Resets beat phase smoothly when transitioning out of a cold-boot calibration square step.</summary>
+	private void UpdateCalibrationTransition(bool calibrationPulse) {
 		if (_wasCalibrationPulse && !calibrationPulse) {
 			// Cue the first live waveform cycle shortly after calibration completes on POST.
 			_beatPhase = 0.08f;
 		}
 		_wasCalibrationPulse = calibrationPulse;
+	}
 
-		float clampedDt = Mathf.Min(dt, 0.08f);
-		float prevCursor = _sweepCursor;
-		float step = clampedDt * SweepSamplesPerSecond;
-		_sweepCursor = (_sweepCursor + step) % SampleCount;
+	/// <summary>Computes how many ring-buffer samples lie between the previous write head and <paramref name="targetIndex"/>.</summary>
+	private int ComputeStepsToFill(int targetIndex) {
+		if (_lastWrittenIndex < 0) return 1;
+		int steps = (targetIndex - _lastWrittenIndex + SampleCount) % SampleCount;
+		return steps > 0 && steps <= SampleCount ? steps : 1;
+	}
 
-		int targetIndex = Mathf.Clamp(Mathf.FloorToInt(_sweepCursor), 0, SampleCount - 1);
-		if (targetIndex == _lastWrittenIndex) return;
+	/// <summary>Converts BPM and mode flags into waveform cycles per second.</summary>
+	private static float ComputeBeatsPerSecond(float bpm, bool flatline, bool calibrationPulse) {
+		if (calibrationPulse) return 1.05f;
+		if (flatline || bpm <= 0.5f) return 0f;
+		return Mathf.Clamp(bpm, 18f, 240f) / 60f;
+	}
 
-		int stepsToFill = _lastWrittenIndex < 0
-			? 1
-			: (targetIndex - _lastWrittenIndex + SampleCount) % SampleCount;
-		if (stepsToFill <= 0 || stepsToFill > SampleCount) {
-			stepsToFill = 1;
-		}
-
-		float beatsPerSec = calibrationPulse
-			? 1.05f
-			: (flatline || bpm <= 0.5f ? 0f : Mathf.Clamp(bpm, 18f, 240f) / 60f);
-		float dtPerSample = clampedDt / stepsToFill;
-
+	/// <summary>Steps the waveform phase across <paramref name="stepsToFill"/> samples and populates the ring buffer.</summary>
+	private void WriteSweepSamples(
+		int targetIndex,
+		int stepsToFill,
+		float dtPerSample,
+		float beatsPerSec,
+		bool flatline,
+		WaveformMode mode,
+		float amplitudeScale,
+		float noiseLevel,
+		bool calibrationPulse
+	) {
 		for (int s = 1; s <= stepsToFill; s++) {
-			int idx = _lastWrittenIndex < 0
-				? targetIndex
-				: (_lastWrittenIndex + s) % SampleCount;
-
-			if (beatsPerSec > 0f) {
-				_beatPhase = calibrationPulse
-					? Mathf.Min(1f, _beatPhase + dtPerSample * beatsPerSec)
-					: (_beatPhase + dtPerSample * beatsPerSec) % 1f;
-			}
-
-			float wave = calibrationPulse
-				? SampleCalibrationSquareStep(_beatPhase)
-				: flatline
-					? 0f
-					: EvaluateWaveform(_beatPhase, mode, amplitudeScale, noiseLevel, idx);
+			int idx = _lastWrittenIndex < 0 ? targetIndex : (_lastWrittenIndex + s) % SampleCount;
+			AdvanceBeatPhase(dtPerSample, beatsPerSec, calibrationPulse);
+			float wave = SampleWaveDeflection(calibrationPulse, flatline, mode, amplitudeScale, noiseLevel, idx);
 			_samples[idx] = Mathf.Clamp(BaselineNormY + wave * AmplitudeNormY, 0.06f, 0.94f);
 			_populated[idx] = true;
 		}
+	}
 
+	/// <summary>Advances the normalised [0, 1] waveform cycle phase for a single sample step.</summary>
+	private void AdvanceBeatPhase(float dtPerSample, float beatsPerSec, bool calibrationPulse) {
+		if (beatsPerSec <= 0f) return;
+		_beatPhase = calibrationPulse
+			? Mathf.Min(1f, _beatPhase + dtPerSample * beatsPerSec)
+			: (_beatPhase + dtPerSample * beatsPerSec) % 1f;
+	}
+
+	/// <summary>Samples the vertical waveform deflection for calibration, flatline, or active species/Droid mode.</summary>
+	private float SampleWaveDeflection(
+		bool calibrationPulse,
+		bool flatline,
+		WaveformMode mode,
+		float amplitudeScale,
+		float noiseLevel,
+		int sampleIndex
+	) {
+		if (calibrationPulse) return SampleCalibrationSquareStep(_beatPhase);
+		if (flatline) return 0f;
+		return EvaluateWaveform(_beatPhase, mode, amplitudeScale, noiseLevel, sampleIndex);
+	}
+
+	/// <summary>Marks <see cref="EraseGapSamples"/> slots ahead of the sweep head as empty for an authentic CRT gap.</summary>
+	private void ClearEraseGap(int targetIndex) {
 		// Keep a clean blank erase gap immediately ahead of the sweep head.
 		for (int g = 1; g <= EraseGapSamples; g++) {
 			_populated[(targetIndex + g) % SampleCount] = false;
-		}
-
-		_lastWrittenIndex = targetIndex;
-		if (prevCursor != _sweepCursor) {
-			SetVerticesDirty();
 		}
 	}
 
@@ -178,36 +215,49 @@ internal sealed class EcgWaveformGraphic : MaskableGraphic {
 		phase >= 0.52f && phase <= 0.84f ? 0.72f : 0f;
 
 	/// <summary>Evaluates the normalised waveform deflection at <paramref name="phase"/> for <paramref name="mode"/>.</summary>
-	private static float EvaluateWaveform(float phase, WaveformMode mode, float amplitudeScale, float noiseLevel, int sampleIndex) {
-		if (mode == WaveformMode.Robot) {
-			// Crisp digital bus clock pulse with optional brownout sag and damage/EMP jitter.
-			float baseVal = 0f;
-			if (phase >= 0.12f && phase < 0.24f) baseVal = 0.72f;
-			else if (phase >= 0.24f && phase < 0.30f) baseVal = -0.22f;
-			else if (phase >= 0.52f && phase < 0.58f) baseVal = 0.36f;
+	private static float EvaluateWaveform(float phase, WaveformMode mode, float amplitudeScale, float noiseLevel, int sampleIndex) => mode switch {
+		WaveformMode.Robot => EvaluateRobotWaveform(phase, amplitudeScale, noiseLevel, sampleIndex),
+		WaveformMode.Zrilian => EvaluateZrilianWaveform(phase),
+		_ => EvaluateHumanWaveform(phase)
+	};
 
-			baseVal *= Mathf.Clamp(amplitudeScale, 0.4f, 1f);
-			if (noiseLevel > 0.01f) {
-				float n = Mathf.PerlinNoise(Time.unscaledTime * 31f + sampleIndex * 0.73f, sampleIndex * 1.37f);
-				if (n > 0.76f) {
-					baseVal += (n - 0.76f) * 3.0f * noiseLevel;
-				} else if (n < 0.20f) {
-					baseVal -= (0.20f - n) * 2.5f * noiseLevel;
-				}
-			}
-			return baseVal;
-		}
+	/// <summary>Evaluates the Droid digital bus clock pulse with brownout amplitude sag and damage/EMP jitter.</summary>
+	private static float EvaluateRobotWaveform(float phase, float amplitudeScale, float noiseLevel, int sampleIndex) {
+		// Crisp digital bus clock pulse with optional brownout sag and damage/EMP jitter.
+		float baseVal = EvaluateRobotClockPulse(phase) * Mathf.Clamp(amplitudeScale, 0.4f, 1f);
+		if (noiseLevel <= 0.01f) return baseVal;
+		return baseVal + EvaluateRobotBusJitter(noiseLevel, sampleIndex);
+	}
 
-		if (mode == WaveformMode.Zrilian) {
-			// Reptilian biphasic cardiac pulse with dead-flat isoelectric baseline.
-			float p1 = Gaussian(phase, 0.18f, 0.022f) * 0.88f;
-			float dip = -Gaussian(phase, 0.23f, 0.015f) * 0.26f;
-			float p2 = Gaussian(phase, 0.30f, 0.026f) * 0.52f;
-			float tWave = Gaussian(phase, 0.48f, 0.045f) * 0.18f;
-			float sum = p1 + dip + p2 + tWave;
-			return Mathf.Abs(sum) < 0.008f ? 0f : sum;
-		}
+	/// <summary>Evaluates the clean step-function Droid digital bus clock pulse at <paramref name="phase"/>.</summary>
+	private static float EvaluateRobotClockPulse(float phase) {
+		if (phase >= 0.12f && phase < 0.24f) return 0.72f;
+		if (phase >= 0.24f && phase < 0.30f) return -0.22f;
+		if (phase >= 0.52f && phase < 0.58f) return 0.36f;
+		return 0f;
+	}
 
+	/// <summary>Evaluates sparse bipolar Perlin bus-noise spikes for damaged or EMP-hit Droids.</summary>
+	private static float EvaluateRobotBusJitter(float noiseLevel, int sampleIndex) {
+		float n = Mathf.PerlinNoise(Time.unscaledTime * 31f + sampleIndex * 0.73f, sampleIndex * 1.37f);
+		if (n > 0.76f) return (n - 0.76f) * 3.0f * noiseLevel;
+		if (n < 0.20f) return -(0.20f - n) * 2.5f * noiseLevel;
+		return 0f;
+	}
+
+	/// <summary>Evaluates the reptilian Zrilian biphasic cardiac pulse with dead-flat isoelectric baseline.</summary>
+	private static float EvaluateZrilianWaveform(float phase) {
+		// Reptilian biphasic cardiac pulse with dead-flat isoelectric baseline.
+		float p1 = Gaussian(phase, 0.18f, 0.022f) * 0.88f;
+		float dip = -Gaussian(phase, 0.23f, 0.015f) * 0.26f;
+		float p2 = Gaussian(phase, 0.30f, 0.026f) * 0.52f;
+		float tWave = Gaussian(phase, 0.48f, 0.045f) * 0.18f;
+		float sum = p1 + dip + p2 + tWave;
+		return Mathf.Abs(sum) < 0.008f ? 0f : sum;
+	}
+
+	/// <summary>Evaluates the canonical Human P-QRS-T cardiac complex with dead-flat isoelectric baseline.</summary>
+	private static float EvaluateHumanWaveform(float phase) {
 		// Canonical Human P-QRS-T complex with dead-flat isoelectric baseline.
 		float pWave = Gaussian(phase, 0.13f, 0.024f) * 0.16f;
 		float qDip = -Gaussian(phase, 0.225f, 0.009f) * 0.18f;

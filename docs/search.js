@@ -101,7 +101,7 @@
 			if (top.length === 0) {
 				var empty = document.createElement("li");
 				empty.className = "search-empty";
-				empty.textContent = "No matching symbols or sections.";
+				empty.textContent = "No matches.";
 				list.appendChild(empty);
 			} else {
 				for (var k = 0; k < top.length; k++) {

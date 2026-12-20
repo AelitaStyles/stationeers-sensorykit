@@ -3,6 +3,7 @@
 
 using Assets.Scripts.Atmospherics;
 using Assets.Scripts.Inventory;
+using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Clothing;
 using Assets.Scripts.Objects.Clothing.Suits;
 using Assets.Scripts.Objects.Entities;
@@ -12,7 +13,6 @@ using CharacterCustomisation;
 using Objects.Items;
 using Stationeers.ModKit;
 using UnityEngine;
-using Weather;
 
 namespace Stationeers.SensoryKit;
 
@@ -39,7 +39,9 @@ internal static class PlayerStateHelper {
 	/// </summary>
 	public static GasMask GetClosedEvaHelmet(Human human) {
 		if (!human.IsAlive()) return null;
-		GasMask helmet = human.HeadAsSpaceHelmet ?? human.HelmetSlot?.Get<GasMask>();
+		GasMask helmet = human.HeadAsSpaceHelmet.IsAlive()
+			? human.HeadAsSpaceHelmet
+			: human.HelmetSlot?.Get<GasMask>();
 		return IsEvaVisorHelmet(helmet) && !helmet.IsOpen ? helmet : null;
 	}
 
@@ -122,39 +124,7 @@ internal static class PlayerStateHelper {
 		out bool isSolarStorm,
 		out float windIntensity,
 		out float emIntensity
-	) {
-		isSolarStorm = false;
-		windIntensity = 0f;
-		emIntensity = 0f;
-
-		if (!human.IsAlive() || !WeatherManager.IsWeatherEventRunning) return false;
-		if (!WeatherManager.CurrentEventAffects(human.transform.position.y)) return false;
-
-		// Sealed rooms and non-global atmospheres shield the player from direct storm effects.
-		if (human.Room != null || (human.WorldAtmosphere != null && !human.WorldAtmosphere.IsGlobalAtmosphere)) {
-			return false;
-		}
-
-		WeatherEvent ev = WeatherManager.CurrentWeatherEvent;
-		if (ev != null) {
-			isSolarStorm = ev.SolarStormCameraEffect.Value > 0.01f;
-			windIntensity = Mathf.Clamp01(ev.WindStrength.Value / 2.5f);
-		}
-		if (!isSolarStorm && windIntensity <= 0.01f) {
-			windIntensity = 0.6f;
-		}
-
-		if (suit is SuitBase suitBase) {
-			if (suitBase.StormMovementSpeedMultiplier >= 0.95f) {
-				windIntensity *= 0.25f;
-			}
-			emIntensity = isSolarStorm ? Mathf.Clamp(suitBase.RadiationFactor / 0.1f, 0.25f, 1f) : 0f;
-		} else {
-			emIntensity = isSolarStorm ? 1f : 0f;
-		}
-
-		return true;
-	}
+	) => PlayerStormAndBpmHelper.TryGetStormExposure(human, suit, out isSolarStorm, out windIntensity, out emIntensity);
 
 	/// <summary>
 	/// Returns solar storm electromagnetic/radiation exposure in [0, 1] when exposed outdoors.
@@ -177,16 +147,20 @@ internal static class PlayerStateHelper {
 	/// </summary>
 	public static float GetPeakOrganDamageRatio(Human human) {
 		if (!human.IsAlive()) return 0f;
-		bool robot = human.SpeciesClass == SpeciesClass.Robot;
-		float bodyDamage = human.DamageState != null ? Mathf.Clamp01(human.DamageState.TotalRatio) : 0f;
-		float brainDamage = human.OrganBrain.IsAlive() && human.OrganBrain.DamageState != null
-			? Mathf.Clamp01(human.OrganBrain.DamageState.TotalRatio)
-			: 0f;
-		float organDamage = robot
-			? (human.RobotBattery.IsAlive() && human.RobotBattery.DamageState != null ? Mathf.Clamp01(human.RobotBattery.DamageState.TotalRatio) : 0f)
-			: (human.OrganLungs.IsAlive() && human.OrganLungs.DamageState != null ? Mathf.Clamp01(human.OrganLungs.DamageState.TotalRatio) : 0f);
+		float bodyDamage = GetThingDamageRatio(human);
+		float brainDamage = GetThingDamageRatio(human.OrganBrain);
+		Thing secondary = human.SpeciesClass == SpeciesClass.Robot ? (Thing)human.RobotBattery : human.OrganLungs;
+		float organDamage = GetThingDamageRatio(secondary);
 		return Mathf.Max(bodyDamage, Mathf.Max(brainDamage, organDamage));
 	}
+
+	/// <summary>Returns the clamped total damage ratio [0, 1] of <paramref name="thing"/>, or 0 if null/destroyed.</summary>
+	private static float GetThingDamageRatio(Thing thing) =>
+		thing.IsAlive() && thing.DamageState != null ? Mathf.Clamp01(thing.DamageState.TotalRatio) : 0f;
+
+	/// <summary>Returns <c>true</c> if <paramref name="cell"/> is live and holds remaining charge.</summary>
+	private static bool HasCellCharge(BatteryCell cell) =>
+		cell.IsAlive() && !cell.IsEmpty && cell.PowerStored > 0f;
 
 	/// <summary>
 	/// Returns <c>true</c> when a Droid's torso battery slot is empty/missing and power is being drawn
@@ -194,15 +168,12 @@ internal static class PlayerStateHelper {
 	/// </summary>
 	public static bool IsUsingHandheldAuxBattery(Human human) {
 		if (!human.IsAlive() || human.SpeciesClass != SpeciesClass.Robot) return false;
-		BatteryCell slotCell = human.UniformSlot?.Get<BatteryCell>();
-		if (slotCell.IsAlive() && !slotCell.IsEmpty && slotCell.PowerStored > 0f) {
+		if (HasCellCharge(human.UniformSlot?.Get<BatteryCell>())) {
 			return false;
 		}
 		return human.LeftHandSlot != null
 			&& human.LeftHandSlot.Contains<BatteryCell>(out BatteryCell handCell)
-			&& handCell.IsAlive()
-			&& !handCell.IsEmpty
-			&& handCell.PowerStored > 0f;
+			&& HasCellCharge(handCell);
 	}
 
 	/// <summary>
@@ -255,52 +226,8 @@ internal static class PlayerStateHelper {
 	/// exertion, stress, G-load, trauma, hypoxia, suit leaks, dehydration, acute hits, and
 	/// thermal response (shivering vs hypothermic bradycardia / Zrilian cold torpor).
 	/// </summary>
-	public static float ComputeOrganicTargetBpm(Human human, float speed, float acuteHitBoost = 0f) {
-		if (!human.IsAlive() || human.SpeciesClass == SpeciesClass.Robot) return 0f;
-
-		float damage = GetPeakOrganDamageRatio(human);
-		ISuit suit = human.Suit != null && human.Suit.AsThing.IsAlive() ? human.Suit : null;
-		GasCanister airTank = suit?.AirTank;
-		StatusUpdates su = StatusUpdates.Instance;
-		Atmosphere envAtmos = human.BreathingAtmosphere ?? suit?.InternalAtmosphere ?? human.WorldAtmosphere;
-		float tempC = envAtmos != null && envAtmos.PressureGassesAndLiquids.ToFloat() > 0.5f
-			? envAtmos.Temperature.ToFloat() - 273.15f
-			: 20f;
-
-		var inputs = new OrganicBpmInputs {
-			IsZrilian = human.SpeciesClass == SpeciesClass.Zrilian,
-			IsDead = human.IsDead || human.State == EntityState.Dead,
-			PeakOrganDamageRatio = damage,
-			UnscaledTime = Time.unscaledTime,
-			Speed = speed,
-			Exertion = human.Exertion,
-			Stress = human.Stress,
-			GForce = human.GForce,
-			AcuteHitBoost = acuteHitBoost,
-			ToxicDamage = human.DamageState != null ? human.DamageState.Toxic : 0f,
-			StunDamage = human.DamageState != null ? human.DamageState.Stun : 0f,
-			RadiationDamage = human.DamageState != null ? human.DamageState.Radiation : 0f,
-			ToxinsWarning = IsStatusActive(su?.ToxinsWarning),
-			ToxinsCritical = IsStatusActive(su?.ToxinsCritical),
-			HydrationRatio = human.HydrationRatio,
-			Breathlessness = human.Breathlessness,
-			OxygenQuality = human.OxygenQuality,
-			OxygenOrPressureWarning = IsStatusActive(su?.OxygenWarning) || IsStatusActive(su?.PressureLowWarning),
-			OxygenOrPressureCritical = IsStatusActive(su?.OxygenCritical) || IsStatusActive(su?.PressureLowCritical),
-			LeakWarning = IsStatusActive(su?.LeakWarning),
-			LeakCritical = IsStatusActive(su?.LeakCritical),
-			AirTankLow = airTank.IsAlive()
-				&& airTank.InternalAtmosphere != null
-				&& airTank.InternalAtmosphere.PressureGassesAndLiquids.ToFloat() < 1000f,
-			TemperatureC = tempC,
-			TemperatureHighWarning = IsStatusActive(su?.TemperatureHighWarning),
-			TemperatureHighCritical = IsStatusActive(su?.TemperatureHighCritical),
-			TemperatureLowWarning = IsStatusActive(su?.TemperatureLowWarning),
-			TemperatureLowCritical = IsStatusActive(su?.TemperatureLowCritical)
-		};
-
-		return CardiacBpmModel.ComputeOrganicTargetBpm(in inputs);
-	}
+	public static float ComputeOrganicTargetBpm(Human human, float speed, float acuteHitBoost = 0f) =>
+		PlayerStormAndBpmHelper.ComputeOrganicTargetBpm(human, speed, acuteHitBoost);
 
 	/// <summary>
 	/// Advances <paramref name="currentBpm"/> towards <paramref name="targetBpm"/> using realistic

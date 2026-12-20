@@ -149,6 +149,10 @@ public sealed class CardiacBpmModelTests {
 		Assert.Equal(70f + 42f * dt, rising, precision: 3);
 		Assert.Equal(140f - 14f * dt, recovering, precision: 3);
 		Assert.Equal(140f - 120f * dt, flatlining, precision: 3);
+
+		// Non-positive dt guard
+		Assert.Equal(90f, CardiacBpmModel.StepBpm(90f, 140f, 0f, flatline: false), precision: 3);
+		Assert.Equal(90f, CardiacBpmModel.StepBpm(90f, 140f, -0.25f, flatline: false), precision: 3);
 	}
 
 	[Fact]

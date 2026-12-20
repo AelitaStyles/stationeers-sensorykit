@@ -5,7 +5,7 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="color-scheme" content="light dark">
 	<title>Overview | Stationeers Sensory Kit</title>
-	<meta name="description" content="Source-only MSBuild package for Stationeers BepInEx and StationeersLaunchPad mods: progressive 3-stage physiological and Droid sensory feedback, cardiac BPM simulation, 4-channel audio arbitration, scene-space visual overlays, and 3D multiplayer audio cues.">
+	<meta name="description" content="Source-only MSBuild package for Stationeers BepInEx and StationeersLaunchPad mods: 3-stage physiological and Droid sensory feedback, cardiac BPM simulation, 4-channel audio arbitration, visual overlays, and 3D multiplayer audio cues.">
 	<link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -31,7 +31,7 @@
 				<li><a href="#modules">Modules</a></li>
 				<li><a href="#installation">Installation</a></li>
 				<li><a href="#quick-start">Quick start</a></li>
-				<li><a href="#audio-bundle">Embedded audio bundle</a></li>
+				<li><a href="#audio-bundle">Embedded audio assets</a></li>
 				<li><a href="#invariants">Design invariants</a></li>
 			</ul>
 		</aside>
@@ -40,12 +40,11 @@
 			<section class="page-intro">
 				<h1>Stationeers Sensory Kit</h1>
 				<p class="lead">
-					MSBuild source package (<code>net48</code>, <code>LangVersion latest</code>) providing progressive
-					3-stage physiological and Droid sensory feedback: cardiac BPM simulation, 4-channel audio
-					arbitration, scene-space visual symptom overlays, 3D multiplayer audio cues, and
-					load-order-independent companion-mod yielding. Imported as a <code>.props</code> file so the C#
-					sources compile straight into your mod DLL with no extra Workshop dependency and no BepInEx
-					assembly version clashes.
+					Source-only MSBuild package (<code>net48</code>, <code>LangVersion latest</code>) for 3-stage
+					physiological and Droid sensory feedback: cardiac BPM simulation, 4-channel audio arbitration,
+					scene-space visual overlays, 3D multiplayer audio cues, and load-order-independent companion
+					yielding. Imported via <code>.props</code> so sources compile directly into your mod DLL without
+					extra Workshop dependencies or assembly version clashes.
 				</p>
 			</section>
 
@@ -63,8 +62,8 @@
 						</thead>
 						<tbody>
 							<tr>
-								<td data-label="Area">Core &amp; Visuals</td>
-								<td data-label="Key types"><code><a href="./host-config.html#sensory-host">SensoryHost</a></code>, <code><a href="./host-config.html#sensory-feedback-controller">SensoryFeedbackController</a></code>, <code><a href="./host-config.html#sensory-visual-overlay">SensoryVisualOverlay</a></code></td>
+								<td data-label="Area">Core, Visuals &amp; UI</td>
+								<td data-label="Key types"><code><a href="./host-config.html#sensory-host">SensoryHost</a></code>, <code><a href="./host-config.html#sensory-feedback-controller">SensoryFeedbackController</a></code>, <code><a href="./host-config.html#sensory-visual-overlay">SensoryVisualOverlay</a></code>, <code>SensoryCameraEffects</code>, <code><a href="./host-config.html#ecg-waveform-graphic">EcgWaveformGraphic</a></code></td>
 								<td data-label="Reference"><a href="./host-config.html">Host, Config &amp; Visuals</a></td>
 							</tr>
 							<tr>
@@ -74,12 +73,12 @@
 							</tr>
 							<tr>
 								<td data-label="Area">Audio</td>
-								<td data-label="Key types"><code><a href="./audio-simulation.html#sensory-audio-mixers">SensoryAudioMixers</a></code>, <code><a href="./audio-simulation.html#sensory-audio-bundle">SensoryAudioBundle</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryAudioController</a></code>, <code>SensoryProceduralAudio</code></td>
+								<td data-label="Key types"><code><a href="./audio-simulation.html#sensory-audio-mixers">SensoryAudioMixers</a></code>, <code><a href="./audio-simulation.html#sensory-audio-bundle">SensoryAudioBundle</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryAudioController</a></code>, <code>SensoryAudioResources</code>, <code>SensoryAudioAcoustics</code>, <code>SensoryRemoteCuePlayer</code>, <code>SensoryProceduralAudio</code></td>
 								<td data-label="Reference"><a href="./audio-simulation.html#sensory-audio-mixers">Audio, Simulation &amp; Networking</a></td>
 							</tr>
 							<tr>
 								<td data-label="Area">Simulation</td>
-								<td data-label="Key types"><code><a href="./audio-simulation.html#simulation">CardiacBpmModel</a></code>, <code>SensoryCurves</code>, <code>SensoryStateTracker</code>, <code>SensorySnapshot</code>, <code>PlayerStateHelper</code></td>
+								<td data-label="Key types"><code><a href="./audio-simulation.html#simulation">CardiacBpmModel</a></code>, <code>SensoryCurves</code>, <code>SensoryStateTracker</code>, <code>SensorySnapshot</code>, <code>PlayerStateHelper</code>, <code>PlayerStormAndBpmHelper</code></td>
 								<td data-label="Reference"><a href="./audio-simulation.html#simulation">Audio, Simulation &amp; Networking</a></td>
 							</tr>
 							<tr>
@@ -95,9 +94,8 @@
 			<section aria-labelledby="installation">
 				<h2 id="installation">Installation</h2>
 				<p>
-					<code>StationeersSensoryKit.props</code> requires sibling imports for
-					<code>StationeersModKit.props</code> and <code>StationeersPrefabKit.props</code>, plus a
-					<code>LaunchPadBooster</code> reference:
+					Requires sibling imports for <code>StationeersModKit.props</code> and
+					<code>StationeersPrefabKit.props</code>, plus a <code>LaunchPadBooster</code> reference:
 				</p>
 				<pre><code class="language-xml">&lt;PropertyGroup&gt;
 	&lt;StationeersModKitDir Condition="'$(StationeersModKitDir)' == ''"&gt;../stationeers-modkit&lt;/StationeersModKitDir&gt;
@@ -113,9 +111,9 @@
 			<section aria-labelledby="quick-start">
 				<h2 id="quick-start">Quick start</h2>
 				<p>
-					Initialise <code>SensoryHost</code> once from your plugin's <code>Awake()</code> after clearing
-					<code>ModLifecycle</code>. A primary medical mod passes <code>shouldYield: null</code>; a fallback
-					mod passes a probe returning <code>true</code> when the primary mod is loaded:
+					Call <code>SensoryHost.Initialise</code> once in <code>Awake()</code> after clearing
+					<code>ModLifecycle</code>. Primary mods pass <code>shouldYield: null</code>; fallback mods pass a
+					predicate returning <code>true</code> when a primary mod is present:
 				</p>
 				<pre><code class="language-csharp">using BepInEx;
 using HarmonyLib;
@@ -151,26 +149,24 @@ public sealed class ExamplePlugin : BaseUnityPlugin {
 			</section>
 
 			<section aria-labelledby="audio-bundle">
-				<h2 id="audio-bundle">Embedded audio bundle</h2>
+				<h2 id="audio-bundle">Embedded audio assets</h2>
 				<p>
-					Consuming mods may ship an optional embedded Unity AssetBundle at
-					<code>&lt;AssemblyName&gt;.Assets.&lt;assemblyname lower case&gt;.assets</code> (for example
-					<code>MaydayMedical.Assets.maydaymedical.assets</code>). <code>SensoryAudioBundle</code> loads it
-					via <code>PrefabKit</code>'s <code>EmbeddedBundleHandle</code> with sentinel clip
-					<code>"heartbeat_s1"</code> so multiple mods shipping the same audio bundle never collide on
-					Unity's CAB archive name, and only the owning mod unloads it on teardown. When no bundle is
-					embedded, <code>SensoryProceduralAudio</code> synthesises fallbacks for heartbeat, Geiger clicks,
-					comms beeps, and opt-in tinnitus.
+					Optional embedded <code>.wav</code> clips (PCM or IMA-ADPCM) live under
+					<code>Assets/Build/Audio/</code> as <code>&lt;AssemblyName&gt;.Assets.Audio.&lt;clip&gt;.wav</code>
+					(e.g. <code>MaydayMedical.Assets.Audio.heartbeat_s1.wav</code>) and load via
+					<code>SensoryAudioBundle</code> and <code>PrefabKit.EmbeddedAssetPack</code>. Missing clips fall
+					back to <code>SensoryProceduralAudio</code> (heartbeat, Geiger clicks, comms beeps, opt-in
+					tinnitus).
 				</p>
 			</section>
 
 			<section aria-labelledby="invariants">
 				<h2 id="invariants">Design invariants</h2>
 				<ul>
-					<li><strong>Load-order-independent yielding:</strong> <code>SensoryHost</code> listens to <code>AppDomain.CurrentDomain.AssemblyLoad</code> (setting a volatile dirty flag) so fallback mods yield with zero per-frame allocations regardless of BepInEx load order.</li>
-					<li><strong>Headless safety:</strong> All audio, AssetBundle loading, visual overlays, and camera post-processing guard against <code>GameManager.IsBatchMode</code>, while server relay timestamps still clear on <code>WorldManager.ClearWorld</code>.</li>
-					<li><strong>Camera baseline restoration:</strong> <code>SensoryVisualOverlay</code> gates camera motion to standing first-person and restores vanilla <code>CameraColorControl</code> and <code>CameraVignette</code> baselines on pause, disable, yield, or teardown.</li>
-					<li><strong>Per-mod network isolation:</strong> <code>SensoryAudioMessage</code> is a 12-byte <code>LaunchPadBooster</code> <code>INetworkMessage</code> dispatched via <code>ModKit</code>'s <code>SendToPeers()</code> and scoped per mod by LaunchPadBooster's registry.</li>
+					<li><strong>Load-order-independent yielding:</strong> <code>SensoryHost</code> subscribes to <code>AppDomain.CurrentDomain.AssemblyLoad</code> (setting a volatile dirty flag), letting fallback mods yield with zero per-frame allocations regardless of BepInEx load order.</li>
+					<li><strong>Headless safety:</strong> Audio, embedded assets, visual overlays, and camera post-processing are guarded by <code>GameManager.IsBatchMode</code>; server relay timestamps still clear on <code>WorldManager.ClearWorld</code>.</li>
+					<li><strong>Camera baseline restoration:</strong> <code>SensoryVisualOverlay</code> restricts camera motion to standing first-person and restores vanilla <code>CameraColorControl</code> and <code>CameraVignette</code> baselines on pause, disable, yield, or teardown.</li>
+					<li><strong>Per-mod network isolation:</strong> <code>SensoryAudioMessage</code> is a 12-byte <code>LaunchPadBooster</code> <code>INetworkMessage</code> sent via <code>ModKit.SendToPeers()</code> and scoped per mod by LaunchPadBooster's registry.</li>
 				</ul>
 			</section>
 		</div>

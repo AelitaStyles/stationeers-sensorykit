@@ -35,7 +35,7 @@ internal static class Mathf {
 	public static float Lerp(float a, float b, float t) => a + (b - a) * Clamp01(t);
 
 	public static float InverseLerp(float a, float b, float value) {
-		if (a != b) {
+		if (MathF.Abs(a - b) > float.Epsilon) {
 			return Clamp01((value - a) / (b - a));
 		}
 		return 0f;

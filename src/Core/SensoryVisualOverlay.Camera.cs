@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using System.Reflection;
 using Assets.Scripts;
 using Assets.Scripts.Inventory;
 using Assets.Scripts.Objects.Entities;
@@ -10,234 +11,391 @@ using UnityEngine;
 namespace Stationeers.SensoryKit;
 
 /// <summary>
-/// Camera post-processing and first-person sway/vignette overrides for
+/// Camera post-processing and first-person sway/vignette overrides owned by
 /// <see cref="SensoryVisualOverlay"/>.
 /// </summary>
-internal sealed partial class SensoryVisualOverlay {
+internal sealed class SensoryCameraEffects {
+	/// <summary>
+	/// Transient visual timer state passed from <see cref="SensoryVisualOverlay"/> on <c>LateUpdate</c>.
+	/// </summary>
+	internal struct TransientState {
+		/// <summary>Current impact flinch pitch offset in degrees.</summary>
+		public float FlinchPitch { get; set; }
+
+		/// <summary>Current impact flinch roll offset in degrees.</summary>
+		public float FlinchRoll { get; set; }
+
+		/// <summary>Decaying organic pain/concussion pulse in [0, 1].</summary>
+		public float ConcussionPulse { get; set; }
+
+		/// <summary>Decaying Droid fault/impact optical pulse in [0, 1].</summary>
+		public float DroidFaultPulse { get; set; }
+
+		/// <summary>Normalised phase of the dehydration dry-eye blur wave.</summary>
+		public float DryEyeWavePhase { get; set; }
+
+		/// <summary>Normalised phase of the cold-air watery-eye blur wave.</summary>
+		public float ColdTearWavePhase { get; set; }
+
+		/// <summary>Remaining duration of the active hypothermic shiver tremor burst.</summary>
+		public float ShiverBurstTimer { get; set; }
+	}
+
+	/// <summary>
+	/// Baseline post-processing targets derived from vanilla's stun curve so sensory effects
+	/// compose monotonically without fighting stun darkening or blur.
+	/// </summary>
+	private struct VanillaStunTargets {
+		/// <summary>Vanilla vignette intensity for the current stun value.</summary>
+		public float Vignette { get; set; }
+
+		/// <summary>Vanilla optical blur for the current stun value.</summary>
+		public float Blur { get; set; }
+
+		/// <summary>Vanilla colour saturation for the current stun value.</summary>
+		public float Saturation { get; set; }
+
+		/// <summary>Vanilla scene brightness for the current stun value.</summary>
+		public float Brightness { get; set; }
+	}
+
+	private static readonly FieldInfo CameraVignetteField = AccessTools.Field(typeof(CameraController), "CameraVignette");
+	private static FieldInfo _vignetteIntensityField;
+	private static FieldInfo _vignetteBlurField;
+	private static FieldInfo _vignetteChromaField;
+	private static bool _vignetteFieldsResolved;
+
+	private bool _cameraOverridesApplied;
+	private bool _hasCapturedColorBaseline;
+	private float _vanillaContrast = 1f;
+	private bool _hasCapturedVignetteBaseline;
+	private float _vanillaChromaticAberration;
+
+	/// <summary>
+	/// Forgets captured post-process baselines on world teardown so the next world captures fresh values.
+	/// </summary>
+	public void ClearBaselines() {
+		_hasCapturedColorBaseline = false;
+		_hasCapturedVignetteBaseline = false;
+	}
+
+	/// <summary>
+	/// Returns <c>true</c> when sensory visual overlays and camera post-processing should be suppressed.
+	/// </summary>
+	public static bool ShouldSuppressVisuals(in SensorySnapshot snap, float intensity) =>
+		!snap.Valid
+		|| intensity <= 0.001f
+		|| WorldManager.IsGamePaused
+		|| snap.IsDead
+		|| CameraController.CinematicMode;
+
 	/// <summary>
 	/// Resolves all active conditions into non-competing scene-space post-processing channels
 	/// (<c>CameraVignette</c> intensity/blur/chromaticAberration and <c>CameraColorControl</c>
 	/// Saturation/Brightness/Contrast) plus optional standing first-person camera motion.
 	/// </summary>
-	public void ApplyCameraLateUpdate(in SensorySnapshot snap) {
+	public void ApplyLateUpdate(in SensorySnapshot snap, in TransientState state) {
 		if (GameManager.IsBatchMode) return;
 
 		float intensity = SensoryConfig.EffectiveSensoryVisualIntensity;
-		if (!snap.Valid || intensity <= 0.001f || WorldManager.IsGamePaused || snap.IsDead || CameraController.CinematicMode) {
-			RestoreCameraOverrides();
+		if (ShouldSuppressVisuals(in snap, intensity)) {
+			RestoreOverrides();
 			return;
 		}
 
 		CameraController cam = CameraController.Instance;
 		if (cam == null) return;
 
-		float stunPoints = snap.StunRatio * 100f;
-		float vanillaStunVig = Mathf.Lerp(0f, 0.5f, stunPoints / 80f);
-		float vanillaStunBlur = Mathf.Lerp(0f, 1f, stunPoints / 50f);
-		float vanillaStunSat = Mathf.Lerp(1f, 0f, stunPoints / 100f);
-		float vanillaStunBright = Mathf.Lerp(0.98f, 0f, stunPoints / 100f);
+		VanillaStunTargets stun = ComputeVanillaStunTargets(snap.StunRatio * 100f);
+		ApplyColorControl(cam, in snap, in stun, intensity);
+		ApplyVignetteAndOptics(cam, in snap, in state, in stun, intensity);
+		ApplyFirstPersonMotion(cam, in snap, in state, intensity);
+	}
 
-		// Perfusion factor: stun, severe hypoxia, and blood-loss shock naturally attenuate heat photophobia
+	/// <summary>
+	/// Computes vanilla's stun post-processing targets for <paramref name="stunPoints"/> (0..100).
+	/// </summary>
+	private static VanillaStunTargets ComputeVanillaStunTargets(float stunPoints) => new() {
+		Vignette = Mathf.Lerp(0f, 0.5f, stunPoints / 80f),
+		Blur = Mathf.Lerp(0f, 1f, stunPoints / 50f),
+		Saturation = Mathf.Lerp(1f, 0f, stunPoints / 100f),
+		Brightness = Mathf.Lerp(0.98f, 0f, stunPoints / 100f)
+	};
+
+	/// <summary>
+	/// Captures the colour-grading baseline once and applies desaturation, brightness, and contrast overrides.
+	/// </summary>
+	private void ApplyColorControl(CameraController cam, in SensorySnapshot snap, in VanillaStunTargets stun, float intensity) {
+		if (cam.CameraColorControl == null) return;
+		if (!_hasCapturedColorBaseline) {
+			_vanillaContrast = cam.CameraColorControl.Contrast;
+			_hasCapturedColorBaseline = true;
+		}
+
+		float desat = ComputeDesaturation(in snap);
+		cam.CameraColorControl.Saturation = Mathf.Clamp01(stun.Saturation * (1f - desat * intensity));
+
+		if (!snap.IsRobot) {
+			ApplyOrganicExposure(cam, in snap, stun.Brightness, intensity);
+		} else {
+			ApplyDroidExposure(cam, in snap, stun.Brightness, intensity);
+		}
+		_cameraOverridesApplied = true;
+	}
+
+	/// <summary>
+	/// Computes normalised [0..1] cone-starvation or Droid sensor colour washout.
+	/// </summary>
+	private static float ComputeDesaturation(in SensorySnapshot snap) {
+		if (snap.IsRobot) {
+			return SoftUnion(
+				SoftUnion(snap.DroidPowerStrain * 0.44f, snap.DroidHullDamage * 0.22f),
+				Mathf.Max(snap.DroidHeatStrain * 0.24f, snap.DroidSubmersion * 0.30f)
+			);
+		}
+		float hypoxiaDesat = snap.Hypoxia * (snap.IsZrilian ? 0.82f : 0.72f);
+		float traumaDesat = snap.Trauma * 0.55f;
+		float coldDesat = snap.Hypothermia * (snap.IsZrilian ? 0.54f : 0.42f);
+		float hungerDesat = snap.Hunger * (0.24f + snap.Exertion01 * 0.10f);
+		float thirstDesat = snap.Thirst * 0.24f;
+		return SoftUnion(hypoxiaDesat, SoftUnion(traumaDesat, SoftUnion(coldDesat, Mathf.Max(hungerDesat, thirstDesat))));
+	}
+
+	/// <summary>
+	/// Applies organic photophobia contrast glare and metabolic dimming without stacking onto vanilla lava vision.
+	/// </summary>
+	private void ApplyOrganicExposure(CameraController cam, in SensorySnapshot snap, float vanillaStunBright, float intensity) {
+		// Perfusion factor: stun, severe hypoxia, and blood-loss shock naturally attenuate heat photophobia.
 		float perfusion = (1f - snap.StunRatio) * (1f - snap.Hypoxia * 0.72f) * (1f - snap.Trauma * 0.50f);
 
-		// --- Channels 2 & 3: Cone Saturation + Exposure / Photophobia Contrast ---
-		if (cam.CameraColorControl != null) {
-			if (!_hasCapturedColorBaseline) {
-				_vanillaContrast = cam.CameraColorControl.Contrast;
-				_hasCapturedColorBaseline = true;
-			}
+		// Never stack extra brightness/contrast onto vanilla's LavaVisionFX, and never push Brightness past 0.98f.
+		float heatGlare = !CameraController.AlreadyLavaCam && snap.Hyperthermia > 0.12f
+			? snap.Hyperthermia * (0.82f + snap.BeatPulse01 * 0.18f) * perfusion
+			: 0f;
+		float hypoxiaDim = snap.Hypoxia * (snap.IsZrilian ? 0.14f : 0.08f);
+		float torporDim = snap.IsZrilian ? snap.Hypothermia * 0.12f : 0f;
+		float metabolicDim = SoftUnion(
+			SoftUnion(hypoxiaDim, torporDim),
+			SoftUnion(snap.Trauma * 0.06f, snap.Hunger * (0.03f + snap.Exertion01 * 0.05f))
+		);
+		float coldFlatten = snap.Hypothermia * (snap.IsZrilian ? 0.16f : 0.09f);
+		float fatigueFlatten = Mathf.Max(snap.Hunger, snap.Thirst) * 0.05f;
 
-			float desat;
-			if (!snap.IsRobot) {
-				float hypoxiaDesat = snap.Hypoxia * (snap.IsZrilian ? 0.82f : 0.72f);
-				float traumaDesat = snap.Trauma * 0.55f;
-				float coldDesat = snap.Hypothermia * (snap.IsZrilian ? 0.54f : 0.42f);
-				float hungerDesat = snap.Hunger * (0.24f + snap.Exertion01 * 0.10f);
-				float thirstDesat = snap.Thirst * 0.24f;
-				desat = SoftUnion(hypoxiaDesat, SoftUnion(traumaDesat, SoftUnion(coldDesat, Mathf.Max(hungerDesat, thirstDesat))));
-			} else {
-				desat = SoftUnion(
-					SoftUnion(snap.DroidPowerStrain * 0.44f, snap.DroidHullDamage * 0.22f),
-					Mathf.Max(snap.DroidHeatStrain * 0.24f, snap.DroidSubmersion * 0.30f)
-				);
-			}
+		float targetBright = Mathf.Clamp(vanillaStunBright - metabolicDim * intensity * (1f - snap.StunRatio), 0f, 0.98f);
+		cam.CameraColorControl.Brightness = targetBright;
 
-			cam.CameraColorControl.Saturation = Mathf.Clamp01(vanillaStunSat * (1f - desat * intensity));
+		float contrastDelta = (heatGlare * 0.08f - coldFlatten - fatigueFlatten) * intensity;
+		cam.CameraColorControl.Contrast = Mathf.Clamp(_vanillaContrast + contrastDelta, 0.5f, 1.12f);
+	}
 
-			if (!snap.IsRobot) {
-				// Never stack extra brightness/contrast onto vanilla's LavaVisionFX (CameraFilterPack_NightVisionFX),
-				// and never push Brightness past 0.98f where Stationeers' HDR bloom clips to solid white.
-				float heatGlare = !CameraController.AlreadyLavaCam && snap.Hyperthermia > 0.12f
-					? snap.Hyperthermia * (0.82f + snap.BeatPulse01 * 0.18f) * perfusion
-					: 0f;
-				float hypoxiaDim = snap.Hypoxia * (snap.IsZrilian ? 0.14f : 0.08f);
-				float torporDim = snap.IsZrilian ? snap.Hypothermia * 0.12f : 0f;
-				float metabolicDim = SoftUnion(
-					SoftUnion(hypoxiaDim, torporDim),
-					SoftUnion(snap.Trauma * 0.06f, snap.Hunger * (0.03f + snap.Exertion01 * 0.05f))
-				);
-				float coldFlatten = snap.Hypothermia * (snap.IsZrilian ? 0.16f : 0.09f);
-				float fatigueFlatten = Mathf.Max(snap.Hunger, snap.Thirst) * 0.05f;
+	/// <summary>
+	/// Applies Droid power/cryo voltage-sag dimming, cell ripple, and thermal dark-current contrast compression.
+	/// </summary>
+	private void ApplyDroidExposure(CameraController cam, in SensorySnapshot snap, float vanillaStunBright, float intensity) {
+		// Cryogenic cold spikes cell internal resistance under actuator load; damaged cells introduce ripple.
+		float cryoLoadSag = snap.DroidCryoStrain * (0.04f + snap.Exertion01 * 0.08f);
+		float cellRipple = snap.DroidCellDamage > 0.05f
+			? Mathf.PerlinNoise(Time.unscaledTime * 24f, 6.7f) * 0.07f * snap.DroidCellDamage
+			: 0f;
+		float powerWeight = snap.DroidOnCapacitor ? 0.18f : 0.11f;
+		float sagDim = (snap.DroidPowerStrain * powerWeight + cryoLoadSag + cellRipple) * intensity;
+		cam.CameraColorControl.Brightness = Mathf.Max(0f, vanillaStunBright - sagDim * (1f - snap.StunRatio));
 
-				float brightDelta = -metabolicDim * intensity;
-				float targetBright = Mathf.Clamp(vanillaStunBright + brightDelta * (1f - snap.StunRatio), 0f, 0.98f);
-				cam.CameraColorControl.Brightness = targetBright;
+		// CMOS thermal dark-current ("amp glow") lifts black levels and compresses dynamic range in high heat.
+		float darkCurrentFlatten = snap.DroidHeatStrain * 0.18f * intensity;
+		cam.CameraColorControl.Contrast = Mathf.Clamp(_vanillaContrast - darkCurrentFlatten, 0.5f, 2.2f);
+	}
 
-				float contrastDelta = (heatGlare * 0.08f - coldFlatten - fatigueFlatten) * intensity;
-				cam.CameraColorControl.Contrast = Mathf.Clamp(_vanillaContrast + contrastDelta, 0.5f, 1.12f);
-			} else {
-				// Cryogenic cold spikes cell internal resistance under actuator load; damaged cells introduce ripple
-				float cryoLoadSag = snap.DroidCryoStrain * (0.04f + snap.Exertion01 * 0.08f);
-				float cellRipple = snap.DroidCellDamage > 0.05f
-					? Mathf.PerlinNoise(Time.unscaledTime * 24f, 6.7f) * 0.07f * snap.DroidCellDamage
-					: 0f;
-				float sagDim = (snap.DroidPowerStrain * (snap.DroidOnCapacitor ? 0.18f : 0.11f) + cryoLoadSag + cellRipple) * intensity;
-				cam.CameraColorControl.Brightness = Mathf.Max(0f, vanillaStunBright - sagDim * (1f - snap.StunRatio));
+	/// <summary>
+	/// Captures the vignette baseline once and writes tunnel intensity, optical blur, and chromatic aberration.
+	/// </summary>
+	private void ApplyVignetteAndOptics(
+		CameraController cam,
+		in SensorySnapshot snap,
+		in TransientState state,
+		in VanillaStunTargets stun,
+		float intensity
+	) {
+		if (!TryGetCameraVignetteFields(cam, out object vignette)) return;
 
-				// CMOS thermal dark-current ("amp glow") lifts black levels and compresses dynamic range in high heat
-				float darkCurrentFlatten = snap.DroidHeatStrain * 0.18f * intensity;
-				cam.CameraColorControl.Contrast = Mathf.Clamp(_vanillaContrast - darkCurrentFlatten, 0.5f, 2.2f);
-			}
-
-			_cameraOverridesApplied = true;
+		if (!_hasCapturedVignetteBaseline && _vignetteChromaField != null) {
+			_vanillaChromaticAberration = (float)_vignetteChromaField.GetValue(vignette);
+			_hasCapturedVignetteBaseline = true;
 		}
 
-		// --- Channels 1 & 4: Retinal Perfusion Tunnel + Corneal Focus & Chromatic Dispersion ---
-		if (TryGetCameraVignetteFields(cam, out object vignette)) {
-			if (!_hasCapturedVignetteBaseline && _vignetteChromaField != null) {
-				_vanillaChromaticAberration = (float)_vignetteChromaField.GetValue(vignette);
-				_hasCapturedVignetteBaseline = true;
-			}
+		float tunnelDrive = ComputeTunnelDrive(in snap);
+		_vignetteIntensityField?.SetValue(vignette, Mathf.Max(stun.Vignette, tunnelDrive * 0.46f * intensity));
 
-			// Channel 1: Multiplicative scene-space peripheral tunnel (never paints muddy fog over snow/sky)
-			float tunnelDrive;
-			if (!snap.IsRobot) {
-				float traumaTunnel = snap.Trauma * (0.62f + snap.BeatPulse01 * 0.26f);
-				float hypoxiaTunnel = snap.Hypoxia * 0.78f;
-				float heatTunnel = Mathf.InverseLerp(0.32f, 1.0f, snap.Hyperthermia) * (0.48f + snap.BeatPulse01 * 0.22f);
-				float torporTunnel = snap.IsZrilian ? snap.Hypothermia * 0.52f : 0f;
-				float hungerTunnel = snap.Hunger * (0.28f + snap.Exertion01 * 0.22f);
-				float thirstTunnel = snap.Thirst * 0.26f;
-				tunnelDrive = SoftUnion(
-					SoftUnion(hypoxiaTunnel, Mathf.Max(heatTunnel, torporTunnel)),
-					SoftUnion(traumaTunnel, Mathf.Max(hungerTunnel, thirstTunnel))
-				);
-			} else {
-				float powerVig = snap.DroidPowerStrain * (snap.DroidOnCapacitor ? 0.80f : 0.65f);
-				tunnelDrive = SoftUnion(powerVig, Mathf.Max(snap.DroidHullDamage * 0.38f, snap.DroidCryoStrain * 0.30f));
-			}
+		ComputeBlurAndChroma(in snap, in state, intensity, out float blurDrive, out float chromaDrive);
+		_vignetteBlurField?.SetValue(vignette, Mathf.Max(stun.Blur, blurDrive));
+		_vignetteChromaField?.SetValue(vignette, _vanillaChromaticAberration + chromaDrive);
 
-			float targetVig = Mathf.Max(vanillaStunVig, tunnelDrive * 0.46f * intensity);
-			_vignetteIntensityField?.SetValue(vignette, targetVig);
+		_cameraOverridesApplied = true;
+	}
 
-			// Channel 4a: Peripheral focus blur (heat throb, toxins, Zrilian cold torpor / Human watery eyes, dry-eye blink, concussion)
-			float blurDrive = 0f;
-			float chromaDrive = 0f;
-			if (!snap.IsRobot) {
-				float slowWave = 0.82f + 0.18f * Mathf.Sin(Time.unscaledTime * 1.9f);
-				float heatBlur = Mathf.InverseLerp(0.18f, 1.0f, snap.Hyperthermia) * (0.42f + snap.BeatPulse01 * 0.14f);
-				float heatChroma = Mathf.InverseLerp(0.42f, 1.0f, snap.Hyperthermia) * 1.0f;
-				float toxBlur = Mathf.InverseLerp(0.15f, 1.0f, snap.Toxins) * 0.42f * slowWave;
-				float tearSwell = Mathf.Sin(_coldTearWavePhase * Mathf.PI);
-				float coldBlur;
-				float coldTearChroma = 0f;
-				if (snap.IsZrilian) {
-					coldBlur = Mathf.InverseLerp(0.25f, 1.0f, snap.Hypothermia) * 0.28f;
-				} else if (!snap.HasClosedHelmet) {
-					float baseWatery = Mathf.InverseLerp(0.18f, 1.0f, snap.Hypothermia) * 0.36f;
-					coldBlur = Mathf.Clamp01(baseWatery + tearSwell * snap.Hypothermia * 0.32f);
-					coldTearChroma = (baseWatery * 0.9f + tearSwell * snap.Hypothermia * 1.1f);
-				} else {
-					// Sealed freezing suit: subtle ocular focus sluggishness at severe hypothermia
-					coldBlur = Mathf.InverseLerp(0.40f, 1.0f, snap.Hypothermia) * 0.24f;
-				}
-				float dryEyeBlur = Mathf.Sin(_dryEyeWavePhase * Mathf.PI) * snap.Thirst * 0.24f;
-				float concussionBlur = _concussionPulse * 0.38f;
+	/// <summary>
+	/// Computes normalised [0..1] peripheral tunnel-vision drive across active physiological or Droid strains.
+	/// </summary>
+	private static float ComputeTunnelDrive(in SensorySnapshot snap) {
+		if (snap.IsRobot) {
+			float powerVig = snap.DroidPowerStrain * (snap.DroidOnCapacitor ? 0.80f : 0.65f);
+			return SoftUnion(powerVig, Mathf.Max(snap.DroidHullDamage * 0.38f, snap.DroidCryoStrain * 0.30f));
+		}
+		float traumaTunnel = snap.Trauma * (0.62f + snap.BeatPulse01 * 0.26f);
+		float hypoxiaTunnel = snap.Hypoxia * 0.78f;
+		float heatTunnel = Mathf.InverseLerp(0.32f, 1.0f, snap.Hyperthermia) * (0.48f + snap.BeatPulse01 * 0.22f);
+		float torporTunnel = snap.IsZrilian ? snap.Hypothermia * 0.52f : 0f;
+		float hungerTunnel = snap.Hunger * (0.28f + snap.Exertion01 * 0.22f);
+		float thirstTunnel = snap.Thirst * 0.26f;
+		return SoftUnion(
+			SoftUnion(hypoxiaTunnel, Mathf.Max(heatTunnel, torporTunnel)),
+			SoftUnion(traumaTunnel, Mathf.Max(hungerTunnel, thirstTunnel))
+		);
+	}
 
-				blurDrive = Mathf.Max(
-					Mathf.Max(heatBlur, toxBlur),
-					Mathf.Max(coldBlur, Mathf.Max(dryEyeBlur, concussionBlur))
-				) * intensity;
-
-				// Channel 4b: Optical chromatic dispersion (toxins diplopia, watery-eye prism, heat haze, acute concussive hit punch)
-				float toxChroma = Mathf.InverseLerp(0.12f, 1.0f, snap.Toxins) * 2.6f * slowWave;
-				float concussionChroma = _concussionPulse * 3.4f;
-				chromaDrive = Mathf.Max(Mathf.Max(toxChroma, Mathf.Max(coldTearChroma, heatChroma)), concussionChroma) * intensity;
-			} else {
-				blurDrive = Mathf.Max(
-					Mathf.Max(snap.DroidSubmersion * 0.32f, snap.DroidCryoStrain * 0.24f),
-					Mathf.Max(snap.DroidHeatStrain * 0.18f, _droidFaultPulse * 0.22f)
-				) * intensity;
-				chromaDrive = Mathf.Max(
-					Mathf.Max(_droidFaultPulse * 3.2f, snap.StunRatio * 2.4f),
-					snap.DroidSubmersion * 0.9f
-				) * intensity;
-			}
-
-			_vignetteBlurField?.SetValue(vignette, Mathf.Max(vanillaStunBlur, blurDrive));
-			if (_vignetteChromaField != null) {
-				_vignetteChromaField.SetValue(vignette, _vanillaChromaticAberration + chromaDrive);
-			}
-
-			_cameraOverridesApplied = true;
+	/// <summary>
+	/// Resolves corneal/lens blur and chromatic dispersion drives for organic or robotic vision.
+	/// </summary>
+	private static void ComputeBlurAndChroma(
+		in SensorySnapshot snap,
+		in TransientState state,
+		float intensity,
+		out float blurDrive,
+		out float chromaDrive
+	) {
+		if (snap.IsRobot) {
+			blurDrive = Mathf.Max(
+				Mathf.Max(snap.DroidSubmersion * 0.32f, snap.DroidCryoStrain * 0.24f),
+				Mathf.Max(snap.DroidHeatStrain * 0.18f, state.DroidFaultPulse * 0.22f)
+			) * intensity;
+			chromaDrive = Mathf.Max(
+				Mathf.Max(state.DroidFaultPulse * 3.2f, snap.StunRatio * 2.4f),
+				snap.DroidSubmersion * 0.9f
+			) * intensity;
+			return;
 		}
 
-		// --- Standing First-Person Camera Motion (impact flinch, cold shiver, heat-dizzy sway, toxin drift, Droid OIS jitter) ---
-		if (SensoryConfig.EffectiveSensoryMotionEffects && CanApplyCameraMotion() && cam.MainCameraTransform != null) {
-			float pitch = _flinchPitch;
-			float roll = _flinchRoll;
-			if (!snap.IsRobot) {
-				if (_shiverBurstTimer > 0f) {
-					float amp = Mathf.Lerp(0.05f, 0.18f, snap.Hypothermia) * intensity;
-					float t = Time.unscaledTime * 44f;
-					pitch += Mathf.Sin(t) * amp;
-					roll += Mathf.Cos(t * 1.37f) * amp * 1.2f;
-				}
-				float dizzy = Mathf.Max(
-					Mathf.InverseLerp(0.42f, 1.0f, snap.Hyperthermia),
-					Mathf.InverseLerp(0.35f, 1.0f, snap.Toxins) * 0.85f
-				);
-				if (dizzy > 0.01f) {
-					float swayAmp = dizzy * 0.45f * intensity;
-					float t = Time.unscaledTime * 2.1f;
-					pitch += Mathf.Sin(t * 0.78f) * swayAmp * 0.65f;
-					roll += Mathf.Sin(t) * swayAmp;
-				}
-			} else if (_droidFaultPulse > 0.05f) {
-				float oisAmp = _droidFaultPulse * 0.12f * intensity;
-				float t = Time.unscaledTime * 68f;
-				pitch += Mathf.Sin(t) * oisAmp;
-				roll += Mathf.Cos(t * 1.43f) * oisAmp;
-			}
+		float slowWave = 0.82f + 0.18f * Mathf.Sin(Time.unscaledTime * 1.9f);
+		float heatBlur = Mathf.InverseLerp(0.18f, 1.0f, snap.Hyperthermia) * (0.42f + snap.BeatPulse01 * 0.14f);
+		float heatChroma = Mathf.InverseLerp(0.42f, 1.0f, snap.Hyperthermia) * 1.0f;
+		float toxBlur = Mathf.InverseLerp(0.15f, 1.0f, snap.Toxins) * 0.42f * slowWave;
+		ComputeOrganicColdBlur(in snap, state.ColdTearWavePhase, out float coldBlur, out float coldTearChroma);
+		float dryEyeBlur = Mathf.Sin(state.DryEyeWavePhase * Mathf.PI) * snap.Thirst * 0.24f;
+		float concussionBlur = state.ConcussionPulse * 0.38f;
 
-			if (Mathf.Abs(pitch) > 0.002f || Mathf.Abs(roll) > 0.002f) {
-				cam.MainCameraTransform.localRotation *= Quaternion.Euler(-pitch, 0f, roll);
-			}
+		blurDrive = Mathf.Max(
+			Mathf.Max(heatBlur, toxBlur),
+			Mathf.Max(coldBlur, Mathf.Max(dryEyeBlur, concussionBlur))
+		) * intensity;
+
+		float toxChroma = Mathf.InverseLerp(0.12f, 1.0f, snap.Toxins) * 2.6f * slowWave;
+		float concussionChroma = state.ConcussionPulse * 3.4f;
+		chromaDrive = Mathf.Max(Mathf.Max(toxChroma, Mathf.Max(coldTearChroma, heatChroma)), concussionChroma) * intensity;
+	}
+
+	/// <summary>
+	/// Computes cold-induced blur and watery-eye chromatic dispersion for Humans and Zrilians.
+	/// </summary>
+	private static void ComputeOrganicColdBlur(
+		in SensorySnapshot snap,
+		float coldTearWavePhase,
+		out float coldBlur,
+		out float coldTearChroma
+	) {
+		coldTearChroma = 0f;
+		if (snap.IsZrilian) {
+			coldBlur = Mathf.InverseLerp(0.25f, 1.0f, snap.Hypothermia) * 0.28f;
+			return;
+		}
+		if (!snap.HasClosedHelmet) {
+			float tearSwell = Mathf.Sin(coldTearWavePhase * Mathf.PI);
+			float baseWatery = Mathf.InverseLerp(0.18f, 1.0f, snap.Hypothermia) * 0.36f;
+			coldBlur = Mathf.Clamp01(baseWatery + tearSwell * snap.Hypothermia * 0.32f);
+			coldTearChroma = baseWatery * 0.9f + tearSwell * snap.Hypothermia * 1.1f;
+			return;
+		}
+		// Sealed freezing suit: subtle ocular focus sluggishness at severe hypothermia.
+		coldBlur = Mathf.InverseLerp(0.40f, 1.0f, snap.Hypothermia) * 0.24f;
+	}
+
+	/// <summary>
+	/// Applies standing first-person flinch, shiver, dizziness sway, or Droid OIS recoil to the camera rotation.
+	/// </summary>
+	private static void ApplyFirstPersonMotion(
+		CameraController cam,
+		in SensorySnapshot snap,
+		in TransientState state,
+		float intensity
+	) {
+		if (!SensoryConfig.EffectiveSensoryMotionEffects || !CanApplyCameraMotion() || cam.MainCameraTransform == null) {
+			return;
+		}
+
+		float pitch = state.FlinchPitch;
+		float roll = state.FlinchRoll;
+		if (!snap.IsRobot) {
+			AddOrganicMotionOffsets(in snap, state.ShiverBurstTimer, intensity, ref pitch, ref roll);
+		} else if (state.DroidFaultPulse > 0.05f) {
+			float oisAmp = state.DroidFaultPulse * 0.12f * intensity;
+			float t = Time.unscaledTime * 68f;
+			pitch += Mathf.Sin(t) * oisAmp;
+			roll += Mathf.Cos(t * 1.43f) * oisAmp;
+		}
+
+		if (Mathf.Abs(pitch) > 0.002f || Mathf.Abs(roll) > 0.002f) {
+			cam.MainCameraTransform.localRotation *= Quaternion.Euler(-pitch, 0f, roll);
+		}
+	}
+
+	/// <summary>
+	/// Accumulates organic cold-shiver tremor and heat/toxin dizziness sway into pitch and roll offsets.
+	/// </summary>
+	private static void AddOrganicMotionOffsets(
+		in SensorySnapshot snap,
+		float shiverBurstTimer,
+		float intensity,
+		ref float pitch,
+		ref float roll
+	) {
+		if (shiverBurstTimer > 0f) {
+			float amp = Mathf.Lerp(0.05f, 0.18f, snap.Hypothermia) * intensity;
+			float t = Time.unscaledTime * 44f;
+			pitch += Mathf.Sin(t) * amp;
+			roll += Mathf.Cos(t * 1.37f) * amp * 1.2f;
+		}
+		float dizzy = Mathf.Max(
+			Mathf.InverseLerp(0.42f, 1.0f, snap.Hyperthermia),
+			Mathf.InverseLerp(0.35f, 1.0f, snap.Toxins) * 0.85f
+		);
+		if (dizzy > 0.01f) {
+			float swayAmp = dizzy * 0.45f * intensity;
+			float t = Time.unscaledTime * 2.1f;
+			pitch += Mathf.Sin(t * 0.78f) * swayAmp * 0.65f;
+			roll += Mathf.Sin(t) * swayAmp;
 		}
 	}
 
 	/// <summary>
 	/// Combines two normalised [0..1] contributions smoothly via <c>1 - (1 - a)(1 - b)</c>.
 	/// </summary>
-	private static float SoftUnion(float a, float b) => 1f - (1f - Mathf.Clamp01(a)) * (1f - Mathf.Clamp01(b));
+	public static float SoftUnion(float a, float b) => 1f - (1f - Mathf.Clamp01(a)) * (1f - Mathf.Clamp01(b));
 
 	/// <summary>
 	/// Returns <c>true</c> only when the local camera is in standing first-person mode where
 	/// <see cref="CameraController"/> overwrites <see cref="CameraController.MainCameraTransform"/>
 	/// rotation every frame.
 	/// </summary>
-	private static bool CanApplyCameraMotion() {
-		return !CameraController.IsThirdPerson
-			&& !CameraController.CinematicMode
-			&& !Cursor.visible
-			&& InventoryManager.Parent?.ParentSlot == null;
-	}
+	public static bool CanApplyCameraMotion() =>
+		!CameraController.IsThirdPerson
+		&& !CameraController.CinematicMode
+		&& !Cursor.visible
+		&& InventoryManager.Parent?.ParentSlot == null;
 
 	/// <summary>
 	/// Restores <see cref="CameraController.CameraColorControl"/> and <c>CameraVignette</c> fields
 	/// to vanilla's stun/baseline targets when sensory visuals are disabled mid-game, paused, or torn down.
 	/// </summary>
-	private void RestoreCameraOverrides() {
+	public void RestoreOverrides() {
 		if (!_cameraOverridesApplied) return;
 		_cameraOverridesApplied = false;
 
@@ -245,25 +403,40 @@ internal sealed partial class SensoryVisualOverlay {
 		if (cam == null) return;
 
 		Human human = InventoryManager.ParentHuman;
-		float stun = 0f;
-		if (human?.DamageState != null) {
-			stun = human.IsDead ? human.DamageState.MaxDamage : human.DamageState.Stun;
-		}
+		float stun = ReadVanillaStun(human);
+		RestoreColorControl(cam, human, stun);
+		RestoreVignette(cam, stun);
+	}
 
-		if (cam.CameraColorControl != null) {
-			cam.CameraColorControl.Saturation = Mathf.Lerp(1f, 0f, stun / 100f);
-			cam.CameraColorControl.Brightness = human != null ? Mathf.Lerp(0.98f, 0f, stun / 100f) : 0.95f;
-			if (_hasCapturedColorBaseline) {
-				cam.CameraColorControl.Contrast = _vanillaContrast;
-			}
-		}
+	/// <summary>
+	/// Reads vanilla's effective stun level for post-process restoration (full stun when dead).
+	/// </summary>
+	private static float ReadVanillaStun(Human human) {
+		if (human?.DamageState == null) return 0f;
+		return human.IsDead ? human.DamageState.MaxDamage : human.DamageState.Stun;
+	}
 
-		if (TryGetCameraVignetteFields(cam, out object vignette)) {
-			_vignetteIntensityField?.SetValue(vignette, Mathf.Lerp(0f, 0.5f, stun / 80f));
-			_vignetteBlurField?.SetValue(vignette, Mathf.Lerp(0f, 1f, stun / 50f));
-			if (_hasCapturedVignetteBaseline && _vignetteChromaField != null) {
-				_vignetteChromaField.SetValue(vignette, _vanillaChromaticAberration);
-			}
+	/// <summary>
+	/// Restores <see cref="CameraController.CameraColorControl"/> saturation, brightness, and contrast baseline.
+	/// </summary>
+	private void RestoreColorControl(CameraController cam, Human human, float stun) {
+		if (cam.CameraColorControl == null) return;
+		cam.CameraColorControl.Saturation = Mathf.Lerp(1f, 0f, stun / 100f);
+		cam.CameraColorControl.Brightness = human != null ? Mathf.Lerp(0.98f, 0f, stun / 100f) : 0.95f;
+		if (_hasCapturedColorBaseline) {
+			cam.CameraColorControl.Contrast = _vanillaContrast;
+		}
+	}
+
+	/// <summary>
+	/// Restores <c>CameraVignette</c> intensity, blur, and chromatic aberration baseline.
+	/// </summary>
+	private void RestoreVignette(CameraController cam, float stun) {
+		if (!TryGetCameraVignetteFields(cam, out object vignette)) return;
+		_vignetteIntensityField?.SetValue(vignette, Mathf.Lerp(0f, 0.5f, stun / 80f));
+		_vignetteBlurField?.SetValue(vignette, Mathf.Lerp(0f, 1f, stun / 50f));
+		if (_hasCapturedVignetteBaseline && _vignetteChromaField != null) {
+			_vignetteChromaField.SetValue(vignette, _vanillaChromaticAberration);
 		}
 	}
 

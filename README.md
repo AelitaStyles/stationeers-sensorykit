@@ -1,34 +1,34 @@
 # Stationeers Sensory Kit
 
-Zero-dependency source package for Stationeers BepInEx / StationeersLaunchPad mods providing progressive 3-stage physiological and Droid sensory feedback: cardiac BPM simulation, 4-channel audio arbitration, scene-space visual symptom overlays, 3D multiplayer audio cues, and load-order-independent companion-mod yielding.
+Source-only MSBuild package for Stationeers BepInEx / StationeersLaunchPad mods providing 3-stage physiological and Droid sensory feedback: cardiac BPM simulation, 4-channel audio arbitration, scene-space visual overlays, 3D multiplayer audio cues, and load-order-independent companion yielding.
 
 ## Usage
 
-Import in your mod's `.csproj` (alongside `StationeersModKit.props` and `StationeersPrefabKit.props`):
+Import alongside `StationeersModKit.props` and `StationeersPrefabKit.props` in your `.csproj`:
 
 ```xml
 <Import Project="../stationeers-sensorykit/StationeersSensoryKit.props" />
 ```
 
-Wire into your plugin's `Awake()`:
+Call once in `Awake()`:
 
 ```csharp
 SensoryHost.Initialise(Log, Config, Lifecycle, BoosterMod, shouldYield: null);
 ```
 
-Consuming mods may ship an optional embedded audio AssetBundle at `<AssemblyName>.Assets.<assemblyname lower case>.assets`. When absent, procedural fallbacks cover heartbeat, Geiger clicks, comms beeps, and opt-in tinnitus.
+Optional embedded `.wav` clips live under `Assets/Build/Audio/` (resource name `<AssemblyName>.Assets.Audio.<clip>.wav`, loaded via `PrefabKit.EmbeddedAssetPack`). Missing clips fall back to procedural synthesis (heartbeat, Geiger clicks, comms beeps, opt-in tinnitus).
 
 ## Modules
 
-- **`Core`** (`SensoryHost`, `SensoryFeedbackController`, `SensoryVisualOverlay`): Entry point, load-order-independent companion yielding, runtime coordinator, and 5-channel scene-space visual symptom overlays.
-- **`Audio`** (`SensoryAudioBundle`, `SensoryAudioMixers`, `SensoryAudioController`, `SensoryProceduralAudio`): Shared CAB-safe AssetBundle loader (via `PrefabKit.EmbeddedBundleHandle`), Stationeers mixer-group resolution, 4-channel vocal/visceral/surface/electronics audio arbitration, 3D atmospheric/occluded remote cue playback, and procedural PCM synthesis.
-- **`Simulation`** (`CardiacBpmModel`, `SensoryCurves`, `SensoryState`, `PlayerStateHelper`): Pure-maths cardiac BPM model, asymmetric symptom hysteresis curves, per-frame physiological/Droid tracker, and shared helmet/suit/optics/storm queries.
-- **`Networking`** (`SensoryNetwork`, `SensoryAudioMessage`, `SensoryAudioCodec`): 12-byte `LaunchPadBooster` multiplayer cue broadcast (dispatched via `ModKit`'s `SendToPeers`) with server ownership validation and rate limiting.
-- **`Config` & `Patches`** (`SensoryConfig`, `SensoryPatches`): Shared `[Sensory]` / `[Sensory.Custom]` BepInEx configuration and vanilla breathing/vocal-tract arbitration patches.
+- **`Core`** (`SensoryHost`, `SensoryFeedbackController`, `SensoryVisualOverlay`): Entry point, companion yielding, runtime host, and 5-channel scene-space visual overlays.
+- **`Audio`** (`SensoryAudioBundle`, `SensoryAudioMixers`, `SensoryAudioController`, `SensoryProceduralAudio`): Embedded `.wav` loader, Stationeers mixer resolution, 4-channel audio arbitration, 3D occluded remote playback, and procedural PCM synthesis.
+- **`Simulation`** (`CardiacBpmModel`, `SensoryCurves`, `SensoryState`, `PlayerStateHelper`): Cardiac BPM model, asymmetric symptom hysteresis curves, per-frame physiological/Droid tracker, and helmet/suit/optics/storm queries.
+- **`Networking`** (`SensoryNetwork`, `SensoryAudioMessage`, `SensoryAudioCodec`): 12-byte `LaunchPadBooster` cue broadcast (via `ModKit`'s `SendToPeers`) with server ownership checks and rate limiting.
+- **`Config` & `Patches`** (`SensoryConfig`, `SensoryPatches`): `[Sensory]` / `[Sensory.Custom]` BepInEx config and vanilla breathing/vocal arbitration patches.
 
 ## Contributing
 
-AI tools are used for C# coding assistance only; design, review, and in-game testing are human-led.
+AI tools assist with C# coding only; design, review, and in-game testing are human-led.
 
 ## Licence
 

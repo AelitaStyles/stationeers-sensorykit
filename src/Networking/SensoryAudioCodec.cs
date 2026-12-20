@@ -26,8 +26,10 @@ internal static class SensoryAudioCodec {
 	/// <summary>
 	/// Encodes a pitch in [0.5, 1.5] into a single byte.
 	/// </summary>
-	public static byte EncodePitch(float pitch) =>
-		(byte)Mathf.RoundToInt(Mathf.InverseLerp(0.5f, 1.5f, Mathf.Clamp(pitch, 0.5f, 1.5f)) * 255f);
+	public static byte EncodePitch(float pitch) {
+		if (float.IsNaN(pitch)) pitch = 1f;
+		return (byte)Mathf.RoundToInt(Mathf.InverseLerp(0.5f, 1.5f, Mathf.Clamp(pitch, 0.5f, 1.5f)) * 255f);
+	}
 
 	/// <summary>
 	/// Decodes a quantised pitch byte back to [0.5, 1.5].
@@ -38,8 +40,10 @@ internal static class SensoryAudioCodec {
 	/// <summary>
 	/// Encodes a normalised volume in [0, 1] into a single byte.
 	/// </summary>
-	public static byte EncodeVolume(float volume) =>
-		(byte)Mathf.RoundToInt(Mathf.Clamp01(volume) * 255f);
+	public static byte EncodeVolume(float volume) {
+		if (float.IsNaN(volume)) volume = 0f;
+		return (byte)Mathf.RoundToInt(Mathf.Clamp01(volume) * 255f);
+	}
 
 	/// <summary>
 	/// Decodes a quantised volume byte back to [0, 1].

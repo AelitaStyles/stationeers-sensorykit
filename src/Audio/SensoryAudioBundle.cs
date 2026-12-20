@@ -11,29 +11,17 @@ using UnityEngine;
 namespace Stationeers.SensoryKit;
 
 /// <summary>
-/// Loads and caches sensory <see cref="AudioClip"/> assets from the consuming mod's embedded resources
-/// via <see cref="EmbeddedAssetPack"/> (<c>.wav</c> PCM or IMA-ADPCM), falling back to a legacy embedded
-/// Unity AssetBundle (<c>{Assembly}.Assets.{assembly}.assets</c>) for unmigrated mods. Returns <c>null</c>
-/// when neither source contains the clip so callers can fall back to procedural audio.
+/// Loads and caches sensory <see cref="AudioClip"/> assets from the consuming mod's embedded
+/// <c>.wav</c> resources (PCM or IMA-ADPCM) via <see cref="EmbeddedAssetPack"/>. Returns <c>null</c>
+/// when a clip is unavailable so callers can fall back to procedural audio.
 /// </summary>
 internal static class SensoryAudioBundle {
-	private const string SentinelClipName = "heartbeat_s1";
-
 	private static readonly Assembly ExecutingAssembly = Assembly.GetExecutingAssembly();
 	private static readonly string AssemblyName = ExecutingAssembly.GetName().Name;
-	private static readonly string BundleFileName = AssemblyName.ToLowerInvariant() + ".assets";
-	private static readonly string EmbeddedResourceName = AssemblyName + ".Assets." + BundleFileName;
 
 	private static readonly EmbeddedAssetPack AssetPack = new(
 		ExecutingAssembly,
 		AssemblyName + ".Assets."
-	);
-
-	private static readonly EmbeddedBundleHandle LegacyHandle = new(
-		ExecutingAssembly,
-		BundleFileName,
-		EmbeddedResourceName,
-		SentinelClipName
 	);
 
 	private static readonly Dictionary<string, AudioClip> ClipCache = new(StringComparer.OrdinalIgnoreCase);
@@ -56,16 +44,6 @@ internal static class SensoryAudioBundle {
 			SensoryHost.Log?.LogWarning($"[Sensory] Failed to decode embedded audio '{clipName}': {ex.Message}");
 		}
 
-		if (clip == null) {
-			AssetBundle bundle = LegacyHandle.Load(
-				logInfo: msg => SensoryHost.Log?.LogInfo($"[Sensory] {msg}"),
-				logWarning: msg => SensoryHost.Log?.LogWarning($"[Sensory] {msg} (falling back to procedural/vanilla)")
-			);
-			if (bundle != null) {
-				clip = EmbeddedBundleLoader.FindAssetByNames<AudioClip>(bundle, clipName);
-			}
-		}
-
 		ClipCache[clipName] = clip;
 		return clip;
 	}
@@ -76,6 +54,5 @@ internal static class SensoryAudioBundle {
 	public static void Unload() {
 		ClipCache.Clear();
 		AssetPack.Unload();
-		LegacyHandle.Unload(unloadAllLoadedObjects: true);
 	}
 }

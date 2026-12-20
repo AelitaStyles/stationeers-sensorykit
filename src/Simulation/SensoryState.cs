@@ -149,265 +149,434 @@ internal sealed class SensoryStateTracker {
 		_smoothedSpeed = 0f;
 	}
 
+	/// <summary>Raw per-frame damage channels read from the tracked character's <c>DamageState</c>.</summary>
+	private struct DamageSample {
+		/// <summary>Cumulative Brute damage points.</summary>
+		public float Brute { get; set; }
+
+		/// <summary>Cumulative Burn damage points.</summary>
+		public float Burn { get; set; }
+
+		/// <summary>Current Stun damage points.</summary>
+		public float Stun { get; set; }
+
+		/// <summary>Cumulative Radiation damage points.</summary>
+		public float Radiation { get; set; }
+
+		/// <summary>Cumulative Toxic damage points.</summary>
+		public float Toxic { get; set; }
+
+		/// <summary>Cumulative Oxygen-deprivation damage points.</summary>
+		public float Oxygen { get; set; }
+
+		/// <summary>Normalised total body damage ratio in [0, 1].</summary>
+		public float TotalRatio { get; set; }
+
+		/// <summary>Highest normalised damage ratio across body and critical subsystems.</summary>
+		public float PeakSubsystemRatio { get; set; }
+	}
+
+	/// <summary>Discrete single-frame damage spike intensities and death transition flag.</summary>
+	private struct DamageSpikes {
+		/// <summary>Normalised single-frame Brute impact spike in [0, 1].</summary>
+		public float Brute { get; set; }
+
+		/// <summary>Normalised single-frame or accumulated Burn spike in [0, 1].</summary>
+		public float Burn { get; set; }
+
+		/// <summary>Normalised single-frame Stun shock spike in [0, 1].</summary>
+		public float Stun { get; set; }
+
+		/// <summary>Normalised single-frame Radiation delta in [0, 1].</summary>
+		public float RadDelta { get; set; }
+
+		/// <summary>Normalised single-frame Droid electrical fault spike in [0, 1].</summary>
+		public float DroidFault { get; set; }
+
+		/// <summary><c>true</c> on the exact frame the tracked character transitioned to dead.</summary>
+		public bool JustDied { get; set; }
+	}
+
 	/// <summary>
 	/// Evaluates the local player's physiological/robotic state and returns an updated <see cref="SensorySnapshot"/>.
 	/// </summary>
 	public SensorySnapshot Sample(Human human, float dt) {
-		SensorySnapshot snap = default;
-		if (human == null || dt <= 0f) {
-			return snap;
+		if (!human.IsAlive() || dt <= 0f) {
+			return default;
 		}
 
-		if (human.ReferenceId != _trackedEntityId) {
-			Reset();
-			_trackedEntityId = human.ReferenceId;
-			_liveBpm = PlayerStateHelper.GetRestingBpm(human);
-		}
-
+		EnsureTrackedEntity(human);
 		float clampedDt = Mathf.Min(dt, 0.1f);
+		UpdateSmoothedSpeed(human, dt, clampedDt);
+
+		bool isRobot = human.SpeciesClass == SpeciesClass.Robot;
+		bool isZrilian = human.SpeciesClass == SpeciesClass.Zrilian;
+		bool isDead = human.State == EntityState.Dead || human.IsDead;
+		bool hasClosedHelmet = PlayerStateHelper.GetClosedEvaHelmet(human) != null;
+		float suitBat = PlayerStateHelper.GetPrimaryPowerRatio(human);
+
+		DamageSample dmg = ReadDamageState(human, isRobot);
+		DamageSpikes spikes = ComputeFrameSpikes(in dmg, isRobot, isDead, clampedDt);
+		SampleGearDamage(human, clampedDt, out float gearBruteSpike, out float gearBurnSpike);
+
+		float stormEm = PlayerStateHelper.GetSolarStormExposure(human);
+		bool droidOnCapacitor = false;
+		if (!isRobot) {
+			UpdateOrganicSymptoms(human, in dmg, in spikes, isDead, isZrilian, hasClosedHelmet, stormEm, clampedDt);
+		} else {
+			UpdateDroidSymptoms(human, in dmg, in spikes, isDead, hasClosedHelmet, suitBat, stormEm, clampedDt, out droidOnCapacitor);
+		}
+
+		_solarExposure = SensoryCurves.SmoothSymptom(_solarExposure, stormEm, clampedDt, onsetRate: 0.75f, recoverRate: 0.45f);
+		UpdateCardiacBeat(human, isRobot, isDead, isZrilian, clampedDt, out bool s1Trig, out bool s2Trig);
+
+		return BuildSnapshot(
+			human,
+			in dmg,
+			in spikes,
+			hasClosedHelmet,
+			suitBat,
+			droidOnCapacitor,
+			gearBruteSpike,
+			gearBurnSpike,
+			s1Trig,
+			s2Trig
+		);
+	}
+
+	/// <summary>Resets tracker baselines if the local player switched to a different <see cref="Human"/> entity.</summary>
+	private void EnsureTrackedEntity(Human human) {
+		if (human.ReferenceId == _trackedEntityId) return;
+		Reset();
+		_trackedEntityId = human.ReferenceId;
+		_liveBpm = PlayerStateHelper.GetRestingBpm(human);
+	}
+
+	/// <summary>Updates exponentially smoothed locomotion speed in m/s, clamping spikes from teleports.</summary>
+	private void UpdateSmoothedSpeed(Human human, float dt, float clampedDt) {
 		Vector3 pos = human.transform.position;
-		if (_hasLastPos && clampedDt > 0.0001f) {
-			float rawSpeed = (pos - _lastPos).magnitude / clampedDt;
+		if (_hasLastPos && dt > 0.0001f) {
+			float rawSpeed = Mathf.Min((pos - _lastPos).magnitude / dt, 20f);
 			_smoothedSpeed = Mathf.Lerp(_smoothedSpeed, rawSpeed, 1f - Mathf.Exp(-10f * clampedDt));
 		}
 		_lastPos = pos;
 		_hasLastPos = true;
-		bool isRobot = human.SpeciesClass == SpeciesClass.Robot;
-		bool isZrilian = human.SpeciesClass == SpeciesClass.Zrilian;
-		bool isDead = human.State == EntityState.Dead || human.IsDead;
-		bool isUnconscious = human.State == EntityState.Unconscious || human.Unconscious;
+	}
 
-		bool hasClosedHelmet = PlayerStateHelper.GetClosedEvaHelmet(human) != null;
-		bool hasPoweredSuit = PlayerStateHelper.HasPoweredSuit(human);
-		bool hasPoweredOptics = isRobot || (hasClosedHelmet && hasPoweredSuit) || PlayerStateHelper.TryGetPoweredSensorLenses(human, out _);
-		float suitBat = PlayerStateHelper.GetPrimaryPowerRatio(human);
-
+	/// <summary>Reads current damage channels and peak subsystem damage ratio from <paramref name="human"/>.</summary>
+	private static DamageSample ReadDamageState(Human human, bool isRobot) {
 		var dmg = human.DamageState;
-		float brute = dmg != null ? dmg.Brute : 0f;
-		float burn = dmg != null ? dmg.Burn : 0f;
-		float stun = dmg != null ? dmg.Stun : 0f;
-		float radDmg = dmg != null ? dmg.Radiation : 0f;
-		float toxDmg = dmg != null ? dmg.Toxic : 0f;
-		float oxyDmg = dmg != null ? dmg.Oxygen : 0f;
 		float totalRatio = dmg != null ? Mathf.Clamp01(dmg.TotalRatio) : 0f;
-		float peakSubsystemRatio = isRobot ? PlayerStateHelper.GetPeakOrganDamageRatio(human) : totalRatio;
+		return new DamageSample {
+			Brute = dmg != null ? dmg.Brute : 0f,
+			Burn = dmg != null ? dmg.Burn : 0f,
+			Stun = dmg != null ? dmg.Stun : 0f,
+			Radiation = dmg != null ? dmg.Radiation : 0f,
+			Toxic = dmg != null ? dmg.Toxic : 0f,
+			Oxygen = dmg != null ? dmg.Oxygen : 0f,
+			TotalRatio = totalRatio,
+			PeakSubsystemRatio = isRobot ? PlayerStateHelper.GetPeakOrganDamageRatio(human) : totalRatio
+		};
+	}
 
-		// Discrete deltas
-		float bruteSpike = 0f;
-		float burnSpike = 0f;
-		float stunSpike = 0f;
-		float radDelta = 0f;
-		float droidFault = 0f;
-		bool justDied = false;
-
+	/// <summary>Computes single-frame damage spikes from previous-frame baselines and updates stored baselines.</summary>
+	private DamageSpikes ComputeFrameSpikes(in DamageSample dmg, bool isRobot, bool isDead, float clampedDt) {
+		DamageSpikes spikes = default;
 		if (_hasPrevSample) {
-			float dBurn = burn - _prevBurn;
-			if (dBurn > 0.001f) {
-				_burnAccum += dBurn;
-			} else {
-				_burnAccum = Mathf.MoveTowards(_burnAccum, 0f, clampedDt * 0.5f);
-			}
+			float dBurn = dmg.Burn - _prevBurn;
+			UpdateBurnAccumulator(dBurn, clampedDt);
 
 			SensoryCurves.ComputeDamageSpikes(
 				isRobot,
-				brute - _prevBrute,
+				dmg.Brute - _prevBrute,
 				dBurn,
-				stun - _prevStun,
-				radDmg - _prevRadiation,
-				peakSubsystemRatio - _prevTotalDamage,
-				out bruteSpike,
-				out burnSpike,
-				out stunSpike,
-				out radDelta,
-				out droidFault
+				dmg.Stun - _prevStun,
+				dmg.Radiation - _prevRadiation,
+				dmg.PeakSubsystemRatio - _prevTotalDamage,
+				out float bruteSpike,
+				out float burnSpike,
+				out float stunSpike,
+				out float radDelta,
+				out float droidFault
 			);
 
-			// Catch continuous low-per-frame burn ticks (e.g. lava or hot atmosphere) via rolling accumulator.
-			if (burnSpike <= 0f && _burnAccum >= 0.35f) {
-				burnSpike = Mathf.Clamp(_burnAccum / 5f, 0.35f, 1f);
-				_burnAccum = 0f;
-			} else if (burnSpike > 0f) {
-				burnSpike = Mathf.Max(burnSpike, 0.35f);
-				_burnAccum = 0f;
-			}
-
-			if (isDead && !_prevDead) justDied = true;
+			burnSpike = ResolveAccumulatedBurnSpike(burnSpike);
+			spikes = new DamageSpikes {
+				Brute = bruteSpike,
+				Burn = burnSpike,
+				Stun = stunSpike,
+				RadDelta = radDelta,
+				DroidFault = droidFault,
+				JustDied = isDead && !_prevDead
+			};
 		}
 
 		_hasPrevSample = true;
-		_prevBrute = brute;
-		_prevBurn = burn;
-		_prevStun = stun;
-		_prevRadiation = radDmg;
-		_prevTotalDamage = peakSubsystemRatio;
+		_prevBrute = dmg.Brute;
+		_prevBurn = dmg.Burn;
+		_prevStun = dmg.Stun;
+		_prevRadiation = dmg.Radiation;
+		_prevTotalDamage = dmg.PeakSubsystemRatio;
 		_prevDead = isDead;
+		return spikes;
+	}
 
-		// Worn suit/helmet impact and scorch cues (the body is shielded, but the wearer still feels and hears it).
-		SampleGearDamage(human, clampedDt, out float gearBruteSpike, out float gearBurnSpike);
-
-		// Solar storm / radiation exposure
-		float stormEm = PlayerStateHelper.GetSolarStormExposure(human);
-		float targetSolar = stormEm;
-
-		if (!isRobot) {
-			// 1. Hypoxia (Stage 1: O2 quality < 0.75, Stage 2: < 0.45 or oxyDmg > 8, Stage 3: < 0.20 or oxyDmg > 35)
-			float lungRatio = human.OrganLungs?.DamageState != null ? human.OrganLungs.DamageState.TotalRatio : 0f;
-			float targetHypoxia = SensoryCurves.ComputeHypoxiaTarget(isDead, human.OxygenQuality, lungRatio, oxyDmg);
-
-			// 2. Thermal (breathing/suit atmosphere when sealed, exterior atmosphere when unsuited)
-			PlayerStateHelper.TryGetEffectiveTemperatureC(human, hasClosedHelmet, out float tempC);
-			SensoryCurves.ComputeThermalTargets(isDead, isZrilian, tempC, burnSpike, out float targetCold, out float targetHot);
-
-			// 3. Toxins & incipient N2O narcosis (Zrilian safe limit 16 kPa vs Human 5 kPa)
-			bool hasBreathAtmos = human.BreathingAtmosphere != null;
-			float toxP = hasBreathAtmos
-				? (isZrilian
-					? human.BreathingAtmosphere.PartialPressureZrillianToxins.ToFloat()
-					: human.BreathingAtmosphere.PartialPressureHumanToxins.ToFloat())
-				: 0f;
-			float n2oP = hasBreathAtmos ? human.BreathingAtmosphere.PartialPressureNitrousOxide.ToFloat() : 0f;
-			float targetToxins = SensoryCurves.ComputeToxinsTarget(isDead, isZrilian, hasBreathAtmos, toxP, n2oP, toxDmg);
-
-			// 4. Radiation
-			float targetRad = SensoryCurves.ComputeRadiationTarget(isDead, isRobot: false, stormEm, radDmg, radDelta);
-
-			// 5. Trauma / Blood Loss (ramps below 55% health, plus acute hit decay)
-			if (bruteSpike > 0f || burnSpike > 0f) {
-				_acuteHitBoost = Mathf.Max(_acuteHitBoost, Mathf.Max(bruteSpike, burnSpike) * 0.65f);
-			}
-			_acuteHitBoost = Mathf.MoveTowards(_acuteHitBoost, 0f, clampedDt * 0.08f);
-			float targetTrauma = SensoryCurves.ComputeTraumaTarget(isDead, totalRatio, _acuteHitBoost);
-
-			// 6. Hunger & Thirst (< 30% storage)
-			float targetHunger = SensoryCurves.ComputeNeedTarget(isDead, human.NutritionRatio);
-			float targetThirst = SensoryCurves.ComputeNeedTarget(isDead, human.HydrationRatio);
-
-			// Smooth with faster onset, slower physiological recovery tail
-			_hypoxia = SensoryCurves.SmoothSymptom(_hypoxia, targetHypoxia, clampedDt, onsetRate: 0.45f, recoverRate: 0.14f);
-			_hypothermia = SensoryCurves.SmoothSymptom(_hypothermia, targetCold, clampedDt, onsetRate: 0.25f, recoverRate: 0.10f);
-			_hyperthermia = SensoryCurves.SmoothSymptom(_hyperthermia, targetHot, clampedDt, onsetRate: 0.35f, recoverRate: 0.12f);
-			_toxins = SensoryCurves.SmoothSymptom(_toxins, targetToxins, clampedDt, onsetRate: 0.40f, recoverRate: 0.12f);
-			_radiation = SensoryCurves.SmoothSymptom(_radiation, targetRad, clampedDt, onsetRate: 0.60f, recoverRate: 0.22f);
-			_trauma = SensoryCurves.SmoothSymptom(_trauma, targetTrauma, clampedDt, onsetRate: 0.55f, recoverRate: 0.12f);
-			_hunger = SensoryCurves.SmoothSymptom(_hunger, targetHunger, clampedDt, onsetRate: 0.30f, recoverRate: 0.35f);
-			_thirst = SensoryCurves.SmoothSymptom(_thirst, targetThirst, clampedDt, onsetRate: 0.30f, recoverRate: 0.35f);
-			_droidPower = 0f;
-			_droidHull = 0f;
-			_droidCell = 0f;
-			_droidHeat = 0f;
-			_droidCryo = 0f;
-			_droidSubmersion = 0f;
+	/// <summary>Accumulates small per-frame burn increments so continuous heat damage still triggers sizzles.</summary>
+	private void UpdateBurnAccumulator(float dBurn, float clampedDt) {
+		if (dBurn > 0.001f) {
+			_burnAccum += dBurn;
 		} else {
-			// Droid power strain, subsystem damage, thermal dark-current / cryo lag, and liquid submersion
-			bool onCap = !isDead && PlayerStateHelper.IsDroidOnReserveCapacitor(human);
-			float targetPower = SensoryCurves.ComputeDroidPowerTarget(isDead, onCap, suitBat);
-			float targetHull = SensoryCurves.ComputeDroidHullTarget(isDead, peakSubsystemRatio);
-			float targetCell = SensoryCurves.ComputeDroidCellTarget(isDead, PlayerStateHelper.GetDroidBatteryDamageRatio(human));
-			float targetRad = SensoryCurves.ComputeRadiationTarget(isDead, isRobot: true, stormEm, radDmg, radDelta);
-			float targetSubmersion = isDead ? 0f : PlayerStateHelper.GetDroidLiquidSubmersion(human);
-
-			float droidTempC = 20f;
-			bool hasDroidTemp = !isDead && PlayerStateHelper.TryGetEffectiveTemperatureC(human, hasClosedHelmet && human.Suit != null, out droidTempC);
-			SensoryCurves.ComputeDroidThermalTargets(isDead, hasDroidTemp, droidTempC, burnSpike, out float targetHeat, out float targetCryo);
-
-			_droidPower = SensoryCurves.SmoothSymptom(_droidPower, targetPower, clampedDt, onsetRate: 0.55f, recoverRate: 0.40f);
-			_droidHull = SensoryCurves.SmoothSymptom(_droidHull, targetHull, clampedDt, onsetRate: 0.60f, recoverRate: 0.25f);
-			_droidCell = SensoryCurves.SmoothSymptom(_droidCell, targetCell, clampedDt, onsetRate: 0.60f, recoverRate: 0.30f);
-			_droidHeat = SensoryCurves.SmoothSymptom(_droidHeat, targetHeat, clampedDt, onsetRate: 0.30f, recoverRate: 0.16f);
-			_droidCryo = SensoryCurves.SmoothSymptom(_droidCryo, targetCryo, clampedDt, onsetRate: 0.25f, recoverRate: 0.14f);
-			_droidSubmersion = SensoryCurves.SmoothSymptom(_droidSubmersion, targetSubmersion, clampedDt, onsetRate: 1.40f, recoverRate: 0.45f);
-			_radiation = SensoryCurves.SmoothSymptom(_radiation, targetRad, clampedDt, onsetRate: 0.70f, recoverRate: 0.30f);
-			_hypoxia = 0f;
-			_hypothermia = 0f;
-			_hyperthermia = 0f;
-			_toxins = 0f;
-			_trauma = 0f;
-			_hunger = 0f;
-			_thirst = 0f;
+			_burnAccum = Mathf.MoveTowards(_burnAccum, 0f, clampedDt * 0.5f);
 		}
+	}
 
-		_solarExposure = SensoryCurves.SmoothSymptom(_solarExposure, targetSolar, clampedDt, onsetRate: 0.75f, recoverRate: 0.45f);
+	/// <summary>Promotes accumulated low-rate burn damage into a discrete burn spike once threshold is reached.</summary>
+	private float ResolveAccumulatedBurnSpike(float burnSpike) {
+		// Catch continuous low-per-frame burn ticks (e.g. lava or hot atmosphere) via rolling accumulator.
+		if (burnSpike <= 0f && _burnAccum >= 0.35f) {
+			float spike = Mathf.Clamp(_burnAccum / 5f, 0.35f, 1f);
+			_burnAccum = 0f;
+			return spike;
+		}
+		if (burnSpike > 0f) {
+			_burnAccum = 0f;
+			return Mathf.Max(burnSpike, 0.35f);
+		}
+		return burnSpike;
+	}
 
-		// Live cardiac BPM & beat scheduler (organic only; unified with Visor ECG monitor)
-		bool s1Trig = false;
-		bool s2Trig = false;
-		if (!isRobot) {
-			bool flatline = isDead || PlayerStateHelper.GetPeakOrganDamageRatio(human) >= 0.999f;
-			float targetBpm = flatline ? 0f : PlayerStateHelper.ComputeOrganicTargetBpm(human, _smoothedSpeed, _acuteHitBoost);
-			_liveBpm = PlayerStateHelper.StepBpm(_liveBpm, targetBpm, clampedDt, flatline);
+	/// <summary>Evaluates and smooths all organic physiological symptom channels for the current frame.</summary>
+	private void UpdateOrganicSymptoms(
+		Human human,
+		in DamageSample dmg,
+		in DamageSpikes spikes,
+		bool isDead,
+		bool isZrilian,
+		bool hasClosedHelmet,
+		float stormEm,
+		float clampedDt
+	) {
+		float lungRatio = human.OrganLungs?.DamageState != null ? human.OrganLungs.DamageState.TotalRatio : 0f;
+		float targetHypoxia = SensoryCurves.ComputeHypoxiaTarget(isDead, human.OxygenQuality, lungRatio, dmg.Oxygen);
 
-			if (!flatline && _liveBpm > 1f) {
-				SensoryCurves.ComputeBeatTiming(_liveBpm, isZrilian, out float period, out float s2Gap);
+		PlayerStateHelper.TryGetEffectiveTemperatureC(human, hasClosedHelmet, out float tempC);
+		SensoryCurves.ComputeThermalTargets(isDead, isZrilian, tempC, spikes.Burn, out float targetCold, out float targetHot);
 
-				_beatTimer += clampedDt;
-				if (_beatTimer >= period) {
-					_beatTimer -= period;
-					s1Trig = true;
-					_s2Pending = true;
-					_s2Timer = s2Gap;
-					_beatPulse = 1f;
-				}
+		bool hasBreathAtmos = ReadBreathingToxinPressures(human, isZrilian, out float toxP, out float n2oP);
+		float targetToxins = SensoryCurves.ComputeToxinsTarget(isDead, isZrilian, hasBreathAtmos, toxP, n2oP, dmg.Toxic);
+		float targetRad = SensoryCurves.ComputeRadiationTarget(isDead, isRobot: false, stormEm, dmg.Radiation, spikes.RadDelta);
 
-				if (_s2Pending) {
-					_s2Timer -= clampedDt;
-					if (_s2Timer <= 0f) {
-						_s2Pending = false;
-						s2Trig = true;
-						_beatPulse = Mathf.Max(_beatPulse, 0.72f);
-					}
-				}
+		UpdateAcuteHitBoost(spikes.Brute, spikes.Burn, clampedDt);
+		float targetTrauma = SensoryCurves.ComputeTraumaTarget(isDead, dmg.TotalRatio, _acuteHitBoost);
+		float targetHunger = SensoryCurves.ComputeNeedTarget(isDead, human.NutritionRatio);
+		float targetThirst = SensoryCurves.ComputeNeedTarget(isDead, human.HydrationRatio);
 
-				_beatPulse = Mathf.MoveTowards(_beatPulse, 0f, clampedDt * 3.4f);
-			} else {
-				_beatTimer = 0f;
-				_s2Pending = false;
-				_beatPulse = 0f;
-			}
-		} else {
+		// Smooth with faster onset, slower physiological recovery tail
+		_hypoxia = SensoryCurves.SmoothSymptom(_hypoxia, targetHypoxia, clampedDt, onsetRate: 0.45f, recoverRate: 0.14f);
+		_hypothermia = SensoryCurves.SmoothSymptom(_hypothermia, targetCold, clampedDt, onsetRate: 0.25f, recoverRate: 0.10f);
+		_hyperthermia = SensoryCurves.SmoothSymptom(_hyperthermia, targetHot, clampedDt, onsetRate: 0.35f, recoverRate: 0.12f);
+		_toxins = SensoryCurves.SmoothSymptom(_toxins, targetToxins, clampedDt, onsetRate: 0.40f, recoverRate: 0.12f);
+		_radiation = SensoryCurves.SmoothSymptom(_radiation, targetRad, clampedDt, onsetRate: 0.60f, recoverRate: 0.22f);
+		_trauma = SensoryCurves.SmoothSymptom(_trauma, targetTrauma, clampedDt, onsetRate: 0.55f, recoverRate: 0.12f);
+		_hunger = SensoryCurves.SmoothSymptom(_hunger, targetHunger, clampedDt, onsetRate: 0.30f, recoverRate: 0.35f);
+		_thirst = SensoryCurves.SmoothSymptom(_thirst, targetThirst, clampedDt, onsetRate: 0.30f, recoverRate: 0.35f);
+		ClearDroidSymptoms();
+	}
+
+	/// <summary>Reads species-specific toxin and N2O partial pressures from <paramref name="human"/>'s breathing gas.</summary>
+	private static bool ReadBreathingToxinPressures(Human human, bool isZrilian, out float toxP, out float n2oP) {
+		var atmos = human.BreathingAtmosphere;
+		if (atmos == null) {
+			toxP = 0f;
+			n2oP = 0f;
+			return false;
+		}
+		toxP = isZrilian
+			? atmos.PartialPressureZrillianToxins.ToFloat()
+			: atmos.PartialPressureHumanToxins.ToFloat();
+		n2oP = atmos.PartialPressureNitrousOxide.ToFloat();
+		return true;
+	}
+
+	/// <summary>Injects and decays the transient adrenaline/pain trauma boost following acute Brute or Burn hits.</summary>
+	private void UpdateAcuteHitBoost(float bruteSpike, float burnSpike, float clampedDt) {
+		if (bruteSpike > 0f || burnSpike > 0f) {
+			_acuteHitBoost = Mathf.Max(_acuteHitBoost, Mathf.Max(bruteSpike, burnSpike) * 0.65f);
+		}
+		_acuteHitBoost = Mathf.MoveTowards(_acuteHitBoost, 0f, clampedDt * 0.08f);
+	}
+
+	/// <summary>Zeroes Droid-only symptom accumulators while tracking an organic player.</summary>
+	private void ClearDroidSymptoms() {
+		_droidPower = 0f;
+		_droidHull = 0f;
+		_droidCell = 0f;
+		_droidHeat = 0f;
+		_droidCryo = 0f;
+		_droidSubmersion = 0f;
+	}
+
+	/// <summary>Evaluates and smooths all synthetic Droid strain channels for the current frame.</summary>
+	private void UpdateDroidSymptoms(
+		Human human,
+		in DamageSample dmg,
+		in DamageSpikes spikes,
+		bool isDead,
+		bool hasClosedHelmet,
+		float suitBat,
+		float stormEm,
+		float clampedDt,
+		out bool droidOnCapacitor
+	) {
+		droidOnCapacitor = !isDead && PlayerStateHelper.IsDroidOnReserveCapacitor(human);
+		float targetPower = SensoryCurves.ComputeDroidPowerTarget(isDead, droidOnCapacitor, suitBat);
+		float targetHull = SensoryCurves.ComputeDroidHullTarget(isDead, dmg.PeakSubsystemRatio);
+		float targetCell = SensoryCurves.ComputeDroidCellTarget(isDead, PlayerStateHelper.GetDroidBatteryDamageRatio(human));
+		float targetRad = SensoryCurves.ComputeRadiationTarget(isDead, isRobot: true, stormEm, dmg.Radiation, spikes.RadDelta);
+		float targetSubmersion = isDead ? 0f : PlayerStateHelper.GetDroidLiquidSubmersion(human);
+
+		float droidTempC = 20f;
+		bool hasDroidTemp = !isDead && PlayerStateHelper.TryGetEffectiveTemperatureC(human, hasClosedHelmet && human.Suit != null, out droidTempC);
+		SensoryCurves.ComputeDroidThermalTargets(isDead, hasDroidTemp, droidTempC, spikes.Burn, out float targetHeat, out float targetCryo);
+
+		_droidPower = SensoryCurves.SmoothSymptom(_droidPower, targetPower, clampedDt, onsetRate: 0.55f, recoverRate: 0.40f);
+		_droidHull = SensoryCurves.SmoothSymptom(_droidHull, targetHull, clampedDt, onsetRate: 0.60f, recoverRate: 0.25f);
+		_droidCell = SensoryCurves.SmoothSymptom(_droidCell, targetCell, clampedDt, onsetRate: 0.60f, recoverRate: 0.30f);
+		_droidHeat = SensoryCurves.SmoothSymptom(_droidHeat, targetHeat, clampedDt, onsetRate: 0.30f, recoverRate: 0.16f);
+		_droidCryo = SensoryCurves.SmoothSymptom(_droidCryo, targetCryo, clampedDt, onsetRate: 0.25f, recoverRate: 0.14f);
+		_droidSubmersion = SensoryCurves.SmoothSymptom(_droidSubmersion, targetSubmersion, clampedDt, onsetRate: 1.40f, recoverRate: 0.45f);
+		_radiation = SensoryCurves.SmoothSymptom(_radiation, targetRad, clampedDt, onsetRate: 0.70f, recoverRate: 0.30f);
+		ClearOrganicSymptoms();
+	}
+
+	/// <summary>Zeroes organic-only symptom accumulators while tracking a Droid.</summary>
+	private void ClearOrganicSymptoms() {
+		_hypoxia = 0f;
+		_hypothermia = 0f;
+		_hyperthermia = 0f;
+		_toxins = 0f;
+		_trauma = 0f;
+		_hunger = 0f;
+		_thirst = 0f;
+	}
+
+	/// <summary>Steps live organic BPM and advances S1/S2 cardiac beat triggers and pulse envelope.</summary>
+	private void UpdateCardiacBeat(
+		Human human,
+		bool isRobot,
+		bool isDead,
+		bool isZrilian,
+		float clampedDt,
+		out bool s1Trig,
+		out bool s2Trig
+	) {
+		s1Trig = false;
+		s2Trig = false;
+		if (isRobot) {
+			_liveBpm = 0f;
 			_beatPulse = 0f;
+			return;
 		}
 
-		snap.Valid = true;
-		snap.IsRobot = isRobot;
-		snap.IsZrilian = isZrilian;
-		snap.IsFemale = human.Gender == Gender.Female;
-		snap.IsDead = isDead;
-		snap.IsUnconscious = isUnconscious;
-		snap.HasClosedHelmet = hasClosedHelmet;
-		snap.HasPoweredOptics = hasPoweredOptics;
-		snap.HasPoweredSuit = hasPoweredSuit;
-		snap.SuitBatteryRatio = suitBat;
+		bool flatline = isDead || PlayerStateHelper.GetPeakOrganDamageRatio(human) >= 0.999f;
+		float targetBpm = flatline ? 0f : PlayerStateHelper.ComputeOrganicTargetBpm(human, _smoothedSpeed, _acuteHitBoost);
+		_liveBpm = PlayerStateHelper.StepBpm(_liveBpm, targetBpm, clampedDt, flatline);
 
-		snap.Hypoxia = _hypoxia;
-		snap.Hypothermia = _hypothermia;
-		snap.Hyperthermia = _hyperthermia;
-		snap.Radiation = _radiation;
-		snap.SolarStormExposure = _solarExposure;
-		snap.Toxins = _toxins;
-		snap.Trauma = _trauma;
-		snap.Hunger = _hunger;
-		snap.Thirst = _thirst;
-		snap.Exertion01 = Mathf.InverseLerp(0.8f, 4.5f, _smoothedSpeed);
-		snap.DroidPowerStrain = _droidPower;
-		snap.DroidHullDamage = _droidHull;
-		snap.DroidCellDamage = _droidCell;
-		snap.DroidHeatStrain = _droidHeat;
-		snap.DroidCryoStrain = _droidCryo;
-		snap.DroidSubmersion = _droidSubmersion;
-		snap.DroidOnCapacitor = isRobot && !isDead && PlayerStateHelper.IsDroidOnReserveCapacitor(human);
-		snap.StunRatio = Mathf.Clamp01(stun / 100f);
+		if (flatline || _liveBpm <= 1f) {
+			_beatTimer = 0f;
+			_s2Pending = false;
+			_beatPulse = 0f;
+			return;
+		}
 
-		snap.BruteHitIntensity = Mathf.Max(bruteSpike, gearBruteSpike);
-		snap.BurnTickIntensity = Mathf.Max(burnSpike, gearBurnSpike);
-		snap.StunSpikeIntensity = stunSpike;
-		snap.DroidFaultIntensity = droidFault;
-		snap.JustDied = justDied;
+		AdvanceBeatTimers(isZrilian, clampedDt, out s1Trig, out s2Trig);
+	}
 
-		snap.LiveBpm = _liveBpm;
-		snap.BeatPulse01 = _beatPulse;
-		snap.BeatS1Triggered = s1Trig;
-		snap.BeatS2Triggered = s2Trig;
-		return snap;
+	/// <summary>Advances the S1 beat period and delayed S2 ("dub") timers for the current live BPM.</summary>
+	private void AdvanceBeatTimers(bool isZrilian, float clampedDt, out bool s1Trig, out bool s2Trig) {
+		s1Trig = false;
+		s2Trig = false;
+		SensoryCurves.ComputeBeatTiming(_liveBpm, isZrilian, out float period, out float s2Gap);
+
+		_beatTimer += clampedDt;
+		if (_beatTimer >= period) {
+			_beatTimer -= period;
+			s1Trig = true;
+			_s2Pending = true;
+			_s2Timer = s2Gap;
+			_beatPulse = 1f;
+		}
+
+		if (_s2Pending) {
+			_s2Timer -= clampedDt;
+			if (_s2Timer <= 0f) {
+				_s2Pending = false;
+				s2Trig = true;
+				_beatPulse = Mathf.Max(_beatPulse, 0.72f);
+			}
+		}
+
+		_beatPulse = Mathf.MoveTowards(_beatPulse, 0f, clampedDt * 3.4f);
+	}
+
+	/// <summary>Assembles the immutable per-frame <see cref="SensorySnapshot"/> consumed by audio and visuals.</summary>
+	private SensorySnapshot BuildSnapshot(
+		Human human,
+		in DamageSample dmg,
+		in DamageSpikes spikes,
+		bool hasClosedHelmet,
+		float suitBat,
+		bool droidOnCapacitor,
+		float gearBruteSpike,
+		float gearBurnSpike,
+		bool s1Trig,
+		bool s2Trig
+	) {
+		bool isRobot = human.SpeciesClass == SpeciesClass.Robot;
+		bool hasPoweredSuit = PlayerStateHelper.HasPoweredSuit(human);
+		bool hasPoweredOptics = isRobot
+			|| (hasClosedHelmet && hasPoweredSuit)
+			|| PlayerStateHelper.TryGetPoweredSensorLenses(human, out _);
+
+		return new SensorySnapshot {
+			Valid = true,
+			IsRobot = isRobot,
+			IsZrilian = human.SpeciesClass == SpeciesClass.Zrilian,
+			IsFemale = human.Gender == Gender.Female,
+			IsDead = human.State == EntityState.Dead || human.IsDead,
+			IsUnconscious = human.State == EntityState.Unconscious || human.Unconscious,
+			HasClosedHelmet = hasClosedHelmet,
+			HasPoweredOptics = hasPoweredOptics,
+			HasPoweredSuit = hasPoweredSuit,
+			SuitBatteryRatio = suitBat,
+			Hypoxia = _hypoxia,
+			Hypothermia = _hypothermia,
+			Hyperthermia = _hyperthermia,
+			Radiation = _radiation,
+			SolarStormExposure = _solarExposure,
+			Toxins = _toxins,
+			Trauma = _trauma,
+			Hunger = _hunger,
+			Thirst = _thirst,
+			Exertion01 = Mathf.InverseLerp(0.8f, 4.5f, _smoothedSpeed),
+			DroidPowerStrain = _droidPower,
+			DroidHullDamage = _droidHull,
+			DroidCellDamage = _droidCell,
+			DroidHeatStrain = _droidHeat,
+			DroidCryoStrain = _droidCryo,
+			DroidSubmersion = _droidSubmersion,
+			DroidOnCapacitor = droidOnCapacitor,
+			StunRatio = Mathf.Clamp01(dmg.Stun / 100f),
+			BruteHitIntensity = Mathf.Max(spikes.Brute, gearBruteSpike),
+			BurnTickIntensity = Mathf.Max(spikes.Burn, gearBurnSpike),
+			StunSpikeIntensity = spikes.Stun,
+			DroidFaultIntensity = spikes.DroidFault,
+			JustDied = spikes.JustDied,
+			LiveBpm = _liveBpm,
+			BeatPulse01 = _beatPulse,
+			BeatS1Triggered = s1Trig,
+			BeatS2Triggered = s2Trig
+		};
 	}
 
 	/// <summary>
@@ -421,20 +590,12 @@ internal sealed class SensoryStateTracker {
 
 		Thing suitThing = human.Suit?.AsThing;
 		Thing helmetThing = human.HeadAsSpaceHelmet;
-		bool suitAlive = suitThing.IsAlive();
-		bool helmetAlive = helmetThing.IsAlive();
-		long signature = ((suitAlive ? suitThing.ReferenceId : 0L) * 397L) ^ (helmetAlive ? helmetThing.ReferenceId : 0L);
+		long signature = ComputeGearSignature(suitThing, helmetThing);
 
 		float gearBrute = 0f;
 		float gearBurn = 0f;
-		if (suitAlive && suitThing.DamageState != null) {
-			gearBrute += suitThing.DamageState.Brute;
-			gearBurn += suitThing.DamageState.Burn;
-		}
-		if (helmetAlive && helmetThing.DamageState != null) {
-			gearBrute += helmetThing.DamageState.Brute;
-			gearBurn += helmetThing.DamageState.Burn;
-		}
+		AccumulateGearDamage(suitThing, ref gearBrute, ref gearBurn);
+		AccumulateGearDamage(helmetThing, ref gearBrute, ref gearBurn);
 
 		if (signature != _gearSignature) {
 			_gearSignature = signature;
@@ -452,15 +613,34 @@ internal sealed class SensoryStateTracker {
 		if (dBrute > 0.75f) {
 			gearBruteSpike = Mathf.Clamp01(dBrute / 18f) * 0.65f;
 		}
+		gearBurnSpike = UpdateGearBurnSpike(dBurn, dt);
+	}
 
+	/// <summary>Computes a combined identity signature for the currently worn suit and helmet.</summary>
+	private static long ComputeGearSignature(Thing suitThing, Thing helmetThing) {
+		long suitId = suitThing.IsAlive() ? suitThing.ReferenceId : 0L;
+		long helmetId = helmetThing.IsAlive() ? helmetThing.ReferenceId : 0L;
+		return (suitId * 397L) ^ helmetId;
+	}
+
+	/// <summary>Adds Brute and Burn damage from a worn gear <see cref="Thing"/> into the running totals.</summary>
+	private static void AccumulateGearDamage(Thing thing, ref float brute, ref float burn) {
+		if (!thing.IsAlive() || thing.DamageState == null) return;
+		brute += thing.DamageState.Brute;
+		burn += thing.DamageState.Burn;
+	}
+
+	/// <summary>Accumulates small suit/helmet burn ticks and emits an attenuated scorch spike when due.</summary>
+	private float UpdateGearBurnSpike(float dBurn, float dt) {
 		if (dBurn > 0.001f) {
 			_gearBurnAccum += dBurn;
 		} else {
 			_gearBurnAccum = Mathf.MoveTowards(_gearBurnAccum, 0f, dt * 0.5f);
 		}
-		if (_gearBurnAccum >= 0.35f) {
-			gearBurnSpike = Mathf.Clamp(_gearBurnAccum / 5f, 0.35f, 1f) * 0.55f;
-			_gearBurnAccum = 0f;
-		}
+		if (_gearBurnAccum < 0.35f) return 0f;
+
+		float spike = Mathf.Clamp(_gearBurnAccum / 5f, 0.35f, 1f) * 0.55f;
+		_gearBurnAccum = 0f;
+		return spike;
 	}
 }

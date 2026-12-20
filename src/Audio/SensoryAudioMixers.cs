@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using Assets.Scripts;
 using Assets.Scripts.Sound;
 using Assets.Scripts.UI;
 using Assets.Scripts.Util;
@@ -54,6 +55,7 @@ public static class SensoryAudioMixers {
 	/// Returns <c>true</c> once <see cref="Sfx"/> is available.
 	/// </summary>
 	public static bool EnsureResolved() {
+		if (GameManager.IsBatchMode) return false;
 		if (_resolved && _sfx != null) return true;
 
 		AudioManager audioMgr = Singleton<AudioManager>.Instance;

@@ -72,7 +72,7 @@ public static class SensoryHost {
 		lifecycle.OnClearWorld(ClearSessionState);
 		lifecycle.OnShutdown(Shutdown);
 
-		SensoryFeedbackController.EnsureInitialized();
+		SensoryFeedbackController.EnsureInitialised();
 	}
 
 	/// <summary>
@@ -121,6 +121,7 @@ public static class SensoryHost {
 			RefreshYieldIfNeeded();
 		}
 		SensoryFeedbackController.ClearSessionState();
+		SensoryAudioMixers.Reset();
 	}
 
 	/// <summary>
@@ -129,6 +130,7 @@ public static class SensoryHost {
 	private static void Shutdown() {
 		UnsubscribeAssemblyLoad();
 		SensoryFeedbackController.Shutdown();
+		SensoryAudioMixers.Reset();
 		SensoryConfig.Reset();
 		_shouldYield = null;
 		_yielded = false;

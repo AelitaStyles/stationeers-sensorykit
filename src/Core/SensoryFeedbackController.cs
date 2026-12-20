@@ -5,6 +5,7 @@ using Assets.Scripts;
 using Assets.Scripts.GridSystem;
 using Assets.Scripts.Inventory;
 using Assets.Scripts.Objects.Entities;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Stationeers.SensoryKit;
@@ -17,7 +18,8 @@ namespace Stationeers.SensoryKit;
 /// </summary>
 [DefaultExecutionOrder(250)]
 internal sealed class SensoryFeedbackController : MonoBehaviour {
-	private static SensoryFeedbackController _instance;
+	private static readonly SingletonHost<SensoryFeedbackController> Host = new($"{SensoryHost.OwnerName}_SensoryHost");
+	private static SensoryFeedbackController Instance => Host.Instance;
 
 	private readonly SensoryStateTracker _tracker = new();
 	private readonly SensoryAudioController _audio = new();
@@ -26,17 +28,14 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	private bool _wasYielded;
 
 	/// <summary>Most recent frame's smoothed physiological/robotic snapshot.</summary>
-	public static SensorySnapshot CurrentSnapshot => _instance != null ? _instance._lastSnapshot : default;
+	public static SensorySnapshot CurrentSnapshot => Instance != null ? Instance._lastSnapshot : default;
 
 	/// <summary>
 	/// Creates the persistent sensory feedback host on non-headless builds.
 	/// </summary>
-	public static void EnsureInitialized() {
-		if (GameManager.IsBatchMode || _instance != null) return;
-
-		GameObject host = new($"{SensoryHost.OwnerName}_SensoryHost");
-		DontDestroyOnLoad(host);
-		_instance = host.AddComponent<SensoryFeedbackController>();
+	public static void EnsureInitialised() {
+		if (GameManager.IsBatchMode) return;
+		Host.GetOrCreate();
 	}
 
 	/// <summary>
@@ -44,46 +43,67 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	/// or when suit/Droid battery is critically low.
 	/// </summary>
 	public static void NotifySuitVoiceAlertPlaying() {
-		if (GameManager.IsBatchMode || _instance == null) return;
-		if (SensoryHost.IsYielded || !SensoryConfig.EffectiveSensoryAudio) return;
+		SensoryFeedbackController inst = Instance;
+		if (GameManager.IsBatchMode || inst == null) return;
+		if (!SensoryHost.IsYielded && !SensoryConfig.EffectiveSensoryAudio) return;
 
-		SensorySnapshot snap = _instance._lastSnapshot;
-		if (!snap.Valid) return;
-
-		if (snap.SolarStormExposure > 0.15f || snap.Radiation > 0.35f || snap.SuitBatteryRatio < 0.15f) {
-			_instance._audio.TriggerCommsCrackle(0.85f);
+		if (ShouldTriggerVoiceAlertCrackle(inst._lastSnapshot)) {
+			inst._audio.TriggerCommsCrackle(0.85f);
 		}
+	}
+
+	private static bool ShouldTriggerVoiceAlertCrackle(in SensorySnapshot snap) {
+		if (snap.Valid) {
+			return snap.SolarStormExposure > 0.15f || snap.Radiation > 0.35f || snap.SuitBatteryRatio < 0.15f;
+		}
+		Human human = InventoryManager.ParentHuman;
+		if (!human.IsAlive()) return false;
+		float storm = PlayerStateHelper.GetSolarStormExposure(human);
+		float radDamage = human.DamageState != null ? human.DamageState.Radiation : 0f;
+		float radLevel = SensoryCurves.ComputeRadiationTarget(
+			isDead: human.IsDead,
+			isRobot: human.SpeciesClass == CharacterCustomisation.SpeciesClass.Robot,
+			stormEm: storm,
+			radiationDamage: radDamage,
+			radDelta: 0f
+		);
+		return storm > 0.15f
+			|| radLevel > 0.35f
+			|| PlayerStateHelper.GetPrimaryPowerRatio(human) < 0.15f;
 	}
 
 	/// <summary>
 	/// Plays the VHF two-tone incoming message beep for remote chat or the subtle PTT release pip for local chat.
 	/// </summary>
 	public static void NotifyCommsTransmission(bool isLocal) {
-		if (GameManager.IsBatchMode || _instance == null) return;
+		SensoryFeedbackController inst = Instance;
+		if (GameManager.IsBatchMode || inst == null) return;
 
 		Human human = InventoryManager.ParentHuman;
-		bool enclosedRig = human != null && (
+		bool enclosedRig = human.IsAlive() && (
 			human.SpeciesClass == CharacterCustomisation.SpeciesClass.Robot
 			|| PlayerStateHelper.GetClosedEvaHelmet(human) != null
 			|| PlayerStateHelper.TryGetPoweredSensorLenses(human, out _)
 		);
-		_instance._audio.PlayCommsRadioBeep(isLocal, enclosedRig);
+		inst._audio.PlayCommsRadioBeep(isLocal, enclosedRig);
 	}
 
 	/// <summary>
 	/// Plays the cold-boot POST spin-up and beep cue when a worn suit or Droid powers up from empty.
 	/// </summary>
 	public static void NotifySuitColdBoot(bool isRobot) {
-		if (GameManager.IsBatchMode || _instance == null) return;
-		_instance._audio.PlayColdBootAudio(isRobot);
+		SensoryFeedbackController inst = Instance;
+		if (GameManager.IsBatchMode || inst == null) return;
+		inst._audio.PlayColdBootAudio(isRobot);
 	}
 
 	/// <summary>
 	/// Plays an external sensory audio cue from a remote multiplayer player in 3D space.
 	/// </summary>
 	public static void PlayRemoteCue(Human sourceHuman, SensoryCueKind cueKind, byte variant, float pitch, float volume) {
-		if (GameManager.IsBatchMode || SensoryHost.IsYielded || _instance == null) return;
-		_instance._audio.PlayRemoteCue(sourceHuman, cueKind, variant, pitch, volume);
+		SensoryFeedbackController inst = Instance;
+		if (GameManager.IsBatchMode || SensoryHost.IsYielded || inst == null) return;
+		inst._audio.PlayRemoteCue(sourceHuman, cueKind, variant, pitch, volume);
 	}
 
 	/// <summary>
@@ -91,11 +111,12 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	/// </summary>
 	public static void ClearSessionState() {
 		SensoryAudioMessage.ClearSessionState();
-		if (_instance == null) return;
-		_instance._tracker.Reset();
-		_instance._audio.ClearSessionState();
-		_instance._visuals.ClearSessionState();
-		_instance._lastSnapshot = default;
+		SensoryFeedbackController inst = Instance;
+		if (inst == null) return;
+		inst._tracker.Reset();
+		inst._audio.ClearSessionState();
+		inst._visuals.ClearSessionState();
+		inst._lastSnapshot = default;
 	}
 
 	/// <summary>
@@ -103,11 +124,11 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	/// </summary>
 	public static void Shutdown() {
 		SensoryAudioMessage.ClearSessionState();
-		if (_instance != null) {
-			_instance._audio.Dispose();
-			_instance._visuals.Dispose();
-			Destroy(_instance.gameObject);
-			_instance = null;
+		SensoryFeedbackController inst = Instance;
+		if (inst != null) {
+			inst._audio.Dispose();
+			inst._visuals.Dispose();
+			Host.Destroy();
 		}
 		SensoryAudioBundle.Unload();
 	}
@@ -118,7 +139,7 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	/// </summary>
 	private void Awake() {
 		if (GameManager.IsBatchMode) return;
-		_audio.Initialize(transform);
+		_audio.Initialise(transform);
 	}
 
 	/// <summary>
@@ -135,47 +156,66 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	/// </summary>
 	private void Update() {
 		if (GameManager.IsBatchMode) return;
+		if (HandleYieldState()) return;
 
-		if (SensoryHost.RefreshYieldIfNeeded()) {
-			if (!_wasYielded) {
-				_wasYielded = true;
-				_tracker.Reset();
-				_audio.ClearSessionState();
-				_visuals.Dispose();
-				_lastSnapshot = default;
-			}
-			return;
-		}
-		_wasYielded = false;
-
-		bool enabled = SensoryConfig.EffectiveSensoryAudio || SensoryConfig.EffectiveSensoryVisuals;
-		if (!enabled
-			|| GameManager.GameState != GameState.Running
-			|| WorldManager.IsGamePaused
-			|| GameManager.IsTutorial
-			|| GameManager.IsNewTutorial) {
-			_lastSnapshot = default;
-			_audio.Tick(null, in _lastSnapshot, Time.unscaledDeltaTime);
-			_visuals.ClearVisuals();
+		if (IsGameplaySuspended()) {
+			TickIdle();
 			return;
 		}
 
 		Human human = InventoryManager.ParentHuman;
-		if (human == null) {
-			_lastSnapshot = default;
-			_audio.Tick(null, in _lastSnapshot, Time.unscaledDeltaTime);
-			_visuals.ClearVisuals();
+		if (!human.IsAlive()) {
+			TickIdle();
 			return;
 		}
 
 		if (SensoryConfig.EffectiveSensoryVisuals) {
-			_visuals.Initialize(transform);
+			_visuals.Initialise(transform);
 		}
 
 		float dt = Time.deltaTime;
 		_lastSnapshot = _tracker.Sample(human, dt);
 		_audio.Tick(human, in _lastSnapshot, dt);
 		_visuals.Tick(in _lastSnapshot, dt);
+	}
+
+	/// <summary>
+	/// Checks whether a companion mod has claimed sensory ownership and tears down active state once on yield.
+	/// </summary>
+	private bool HandleYieldState() {
+		if (!SensoryHost.RefreshYieldIfNeeded()) {
+			_wasYielded = false;
+			return false;
+		}
+		if (!_wasYielded) {
+			_wasYielded = true;
+			_tracker.Reset();
+			_audio.ClearSessionState();
+			_visuals.Dispose();
+			_lastSnapshot = default;
+		}
+		return true;
+	}
+
+	/// <summary>
+	/// Returns <c>true</c> when sensory feedback should stay idle (disabled, non-running state, paused, or tutorial).
+	/// </summary>
+	private static bool IsGameplaySuspended() {
+		bool enabled = SensoryConfig.EffectiveSensoryAudio || SensoryConfig.EffectiveSensoryVisuals;
+		return !enabled
+			|| GameManager.GameState != GameState.Running
+			|| WorldManager.IsGamePaused
+			|| GameManager.IsTutorial
+			|| GameManager.IsNewTutorial;
+	}
+
+	/// <summary>
+	/// Clears the current snapshot, fades looping audio out, and hides active overlays while suspended.
+	/// </summary>
+	private void TickIdle() {
+		_lastSnapshot = default;
+		_audio.Tick(null, in _lastSnapshot, Time.unscaledDeltaTime);
+		_visuals.ClearVisuals();
 	}
 
 	/// <summary>
@@ -192,8 +232,6 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	private void OnDestroy() {
 		_audio.Dispose();
 		_visuals.Dispose();
-		if (ReferenceEquals(_instance, this)) {
-			_instance = null;
-		}
+		Host.NotifyDestroyed(this);
 	}
 }

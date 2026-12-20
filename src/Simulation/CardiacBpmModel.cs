@@ -70,33 +70,59 @@ internal static class CardiacBpmModel {
 		}
 
 		bool zrilian = input.IsZrilian;
+		float baseline = ComputeBaselinePulse(input.UnscaledTime, zrilian);
+		float exertionAndStrain = ComputeExertionAndStrain(in input, zrilian);
+		float pain = input.PeakOrganDamageRatio * (zrilian ? 52f : 62f) + Mathf.Clamp01(input.AcuteHitBoost) * 24f;
+		float toxStun = ComputeToxicAndStunStrain(in input);
+		float dehydration = input.HydrationRatio < 0.25f ? (1f - input.HydrationRatio / 0.25f) * 16f : 0f;
+		float panicAdditive = ComputeBreathAndLeakPanic(in input);
+		float thermalDelta = ComputeThermalResponse(in input, zrilian, out bool hypothermic);
 
+		float rawTarget = baseline + exertionAndStrain + pain + toxStun + dehydration + panicAdditive + thermalDelta;
+		return ClampTargetBpm(rawTarget, zrilian, hypothermic);
+	}
+
+	/// <summary>Computes the resting sinus-modulated baseline heart rate for the species.</summary>
+	private static float ComputeBaselinePulse(float unscaledTime, bool zrilian) {
 		// Reptilian Zrilians run a slower resting pulse (~48 BPM) with stronger thermal scaling.
 		float restBase = GetRestingBpm(zrilian);
-		float baseline = restBase + Mathf.Sin(input.UnscaledTime * (zrilian ? 0.95f : 1.35f)) * 1.6f;
+		float oscillationRate = zrilian ? 0.95f : 1.35f;
+		return restBase + Mathf.Sin(unscaledTime * oscillationRate) * 1.6f;
+	}
 
-		// Physical exertion, built-in Human stress/exertion, & G-load
-		float speedExertion = Mathf.Clamp01(input.Speed / 6.5f) * (zrilian ? 30f : 34f);
+	/// <summary>Computes additive BPM elevation from movement speed, physical exertion, and G-load.</summary>
+	private static float ComputeExertionAndStrain(in OrganicBpmInputs input, bool zrilian) {
+		float speedScale = zrilian ? 30f : 34f;
+		float speedExertion = Mathf.Clamp01(input.Speed / 6.5f) * speedScale;
 		float exertion = Mathf.Max(speedExertion, Mathf.Clamp01(input.Exertion) * 28f);
-		float builtInStress = Mathf.Clamp01(input.Stress) * 36f;
 		float gStrain = Mathf.Clamp01((input.GForce - 1.3f) / 2.7f) * 32f;
+		return exertion + gStrain;
+	}
 
-		// Pain, trauma, toxins, radiation, stun, dehydration, acute hit spike
-		float pain = input.PeakOrganDamageRatio * (zrilian ? 52f : 62f) + Mathf.Clamp01(input.AcuteHitBoost) * 24f;
+	/// <summary>Computes additive BPM elevation from toxic, stun, and radiation damage or active toxin alerts.</summary>
+	private static float ComputeToxicAndStunStrain(in OrganicBpmInputs input) {
 		float toxStun = 0f;
-		if (input.ToxicDamage > 0.5f) toxStun += Mathf.Lerp(16f, 38f, Mathf.Clamp01(input.ToxicDamage / 60f));
-		if (input.StunDamage > 0.5f) toxStun += Mathf.Lerp(14f, 32f, Mathf.Clamp01(input.StunDamage / 60f));
-		if (input.RadiationDamage > 0.5f) toxStun += Mathf.Lerp(10f, 24f, Mathf.Clamp01(input.RadiationDamage / 60f));
-
-		if (input.ToxinsCritical) {
-			toxStun = Mathf.Max(toxStun, 34f);
-		} else if (input.ToxinsWarning) {
-			toxStun = Mathf.Max(toxStun, 18f);
+		if (input.ToxicDamage > 0.5f) {
+			toxStun += Mathf.Lerp(16f, 38f, Mathf.Clamp01(input.ToxicDamage / 60f));
+		}
+		if (input.StunDamage > 0.5f) {
+			toxStun += Mathf.Lerp(14f, 32f, Mathf.Clamp01(input.StunDamage / 60f));
+		}
+		if (input.RadiationDamage > 0.5f) {
+			toxStun += Mathf.Lerp(10f, 24f, Mathf.Clamp01(input.RadiationDamage / 60f));
 		}
 
-		float dehydration = input.HydrationRatio < 0.25f ? (1f - input.HydrationRatio / 0.25f) * 16f : 0f;
+		if (input.ToxinsCritical) {
+			return Mathf.Max(toxStun, 34f);
+		}
+		if (input.ToxinsWarning) {
+			return Mathf.Max(toxStun, 18f);
+		}
+		return toxStun;
+	}
 
-		// Hypoxia / gasping / depressurisation / suit breach panic
+	/// <summary>Computes additive BPM elevation from hypoxia, suit leaks, built-in stress, and low air tank.</summary>
+	private static float ComputeBreathAndLeakPanic(in OrganicBpmInputs input) {
 		float breathPanic = Mathf.Clamp01(input.Breathlessness) * 48f;
 		if (input.OxygenQuality < 0.5f) {
 			breathPanic = Mathf.Max(breathPanic, Mathf.Lerp(28f, 54f, 1f - Mathf.Clamp01(input.OxygenQuality / 0.5f)));
@@ -107,34 +133,77 @@ internal static class CardiacBpmModel {
 			breathPanic = Mathf.Max(breathPanic, 32f);
 		}
 
-		float leakPanic = input.LeakCritical ? 44f
-			: input.LeakWarning ? 26f : 0f;
-		float airLowStress = input.AirTankLow ? 14f : 0f;
-
-		// Thermal response: Humans shiver in mild cold then drop into bradycardia in severe cold;
-		// Zrilians tolerate -20..+80 °C, entering ectothermic torpor below -2 °C and overdrive above 58 °C.
-		bool hypothermic = false;
-		float thermalDelta = 0f;
-		float tempC = input.TemperatureC;
-
-		if (input.TemperatureHighCritical || tempC > (zrilian ? 78f : 65f)) {
-			thermalDelta = tempC > 120f ? (zrilian ? 72f : 62f) : (zrilian ? 58f : 48f);
-		} else if (input.TemperatureHighWarning || tempC > (zrilian ? 58f : 38f)) {
-			thermalDelta = zrilian ? 34f : 26f;
-		} else if (input.TemperatureLowCritical || tempC < (zrilian ? -16f : -10f)) {
-			hypothermic = true;
-			thermalDelta = zrilian ? -28f : -24f;
-		} else if (input.TemperatureLowWarning || tempC < (zrilian ? -2f : 8f)) {
-			if (zrilian) {
-				hypothermic = true;
-				thermalDelta = -14f;
-			} else {
-				thermalDelta = 14f;
-			}
+		float leakPanic = 0f;
+		if (input.LeakCritical) {
+			leakPanic = 44f;
+		} else if (input.LeakWarning) {
+			leakPanic = 26f;
 		}
 
-		float panicAdditive = Mathf.Max(breathPanic, leakPanic) + builtInStress + airLowStress;
-		float rawTarget = baseline + exertion + gStrain + pain + toxStun + dehydration + panicAdditive + thermalDelta;
+		float builtInStress = Mathf.Clamp01(input.Stress) * 36f;
+		float airLowStress = input.AirTankLow ? 14f : 0f;
+		return Mathf.Max(breathPanic, leakPanic) + builtInStress + airLowStress;
+	}
+
+	/// <summary>Computes species-specific thermal BPM delta (shivering, bradycardia, torpor, or heat tachycardia).</summary>
+	private static float ComputeThermalResponse(in OrganicBpmInputs input, bool zrilian, out bool hypothermic) {
+		// Humans shiver in mild cold then drop into bradycardia in severe cold;
+		// Zrilians tolerate -20..+80 °C, entering ectothermic torpor below -2 °C and overdrive above 58 °C.
+		hypothermic = false;
+		if (TryComputeHeatDelta(in input, zrilian, out float heatDelta)) {
+			return heatDelta;
+		}
+		return ComputeColdDelta(in input, zrilian, out hypothermic);
+	}
+
+	/// <summary>Evaluates hyperthermic BPM elevation if warning or critical heat thresholds are exceeded.</summary>
+	private static bool TryComputeHeatDelta(in OrganicBpmInputs input, bool zrilian, out float delta) {
+		float tempC = input.TemperatureC;
+		float highCritThreshold = zrilian ? 78f : 65f;
+		if (input.TemperatureHighCritical || tempC > highCritThreshold) {
+			delta = ComputeHighCriticalThermalDelta(tempC, zrilian);
+			return true;
+		}
+
+		float highWarnThreshold = zrilian ? 58f : 38f;
+		if (input.TemperatureHighWarning || tempC > highWarnThreshold) {
+			delta = zrilian ? 34f : 26f;
+			return true;
+		}
+
+		delta = 0f;
+		return false;
+	}
+
+	/// <summary>Evaluates cold BPM response (Human mild shivering vs bradycardia; Zrilian ectothermic torpor).</summary>
+	private static float ComputeColdDelta(in OrganicBpmInputs input, bool zrilian, out bool hypothermic) {
+		float tempC = input.TemperatureC;
+		float lowCritThreshold = zrilian ? -16f : -10f;
+		if (input.TemperatureLowCritical || tempC < lowCritThreshold) {
+			hypothermic = true;
+			return zrilian ? -28f : -24f;
+		}
+
+		float lowWarnThreshold = zrilian ? -2f : 8f;
+		if (input.TemperatureLowWarning || tempC < lowWarnThreshold) {
+			hypothermic = zrilian;
+			return zrilian ? -14f : 14f;
+		}
+
+		hypothermic = false;
+		return 0f;
+	}
+
+	/// <summary>Computes critical high-temperature BPM boost, scaling further in extreme > 120 °C heat.</summary>
+	private static float ComputeHighCriticalThermalDelta(float tempC, bool zrilian) {
+		if (tempC > 120f) {
+			return zrilian ? 72f : 62f;
+		}
+		return zrilian ? 58f : 48f;
+	}
+
+	/// <summary>Clamps raw target BPM to physiological species bounds for normal vs hypothermic states.</summary>
+	private static float ClampTargetBpm(float rawTarget, bool zrilian, bool hypothermic) {
 		if (zrilian) {
 			return hypothermic ? Mathf.Clamp(rawTarget, 18f, 118f) : Mathf.Clamp(rawTarget, 42f, 158f);
 		}
@@ -146,7 +215,9 @@ internal static class CardiacBpmModel {
 	/// asymmetric adrenaline onset vs recovery slew rates.
 	/// </summary>
 	public static float StepBpm(float currentBpm, float targetBpm, float dt, bool flatline) {
-		float slewRate = flatline ? 120f : (targetBpm > currentBpm ? 42f : 14f);
+		if (dt <= 0f) return currentBpm;
+		if (flatline) return Mathf.MoveTowards(currentBpm, targetBpm, dt * 120f);
+		float slewRate = targetBpm > currentBpm ? 42f : 14f;
 		return Mathf.MoveTowards(currentBpm, targetBpm, dt * slewRate);
 	}
 }
