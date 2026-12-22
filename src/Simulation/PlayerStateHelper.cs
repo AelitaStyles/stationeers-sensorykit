@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using Assets.Scripts;
 using Assets.Scripts.Atmospherics;
 using Assets.Scripts.Inventory;
 using Assets.Scripts.Objects;
@@ -46,15 +47,40 @@ internal static class PlayerStateHelper {
 	}
 
 	/// <summary>
+	/// Returns <c>true</c> if <paramref name="cell"/> is live and holds remaining charge.
+	/// On multiplayer clients, <see cref="BatteryCell.PowerStored"/> is not synced (always 0),
+	/// so client checks fall back to the networked <see cref="BatteryCell.IsEmpty"/> and
+	/// <see cref="BatteryCell.CurrentPowerPercentage"/> properties.
+	/// </summary>
+	public static bool HasBatteryCharge(BatteryCell cell) {
+		if (!cell.IsAlive()) return false;
+		if (GameManager.RunSimulation) {
+			return !cell.IsEmpty && cell.PowerStored > 0f;
+		}
+		return !cell.IsEmpty || cell.CurrentPowerPercentage > 0;
+	}
+
+	/// <summary>
+	/// Returns the normalised charge ratio [0, 1] of <paramref name="cell"/>, or 0 if null or destroyed.
+	/// Uses <see cref="BatteryCell.PowerRatio"/> when running the simulation (single-player/host) and falls back
+	/// to the networked <see cref="BatteryCell.CurrentPowerPercentage"/> on multiplayer clients.
+	/// </summary>
+	public static float GetBatteryChargeRatio(BatteryCell cell) {
+		if (!cell.IsAlive()) return 0f;
+		if (GameManager.RunSimulation) {
+			return Mathf.Clamp01(cell.PowerRatio);
+		}
+		if (cell.CurrentPowerPercentage > 0) {
+			return Mathf.Clamp01(cell.CurrentPowerPercentage / 100f);
+		}
+		return cell.IsEmpty ? 0f : 0.005f;
+	}
+
+	/// <summary>
 	/// Returns <c>true</c> if <paramref name="suit"/> is live and has remaining battery charge.
 	/// </summary>
-	public static bool IsSuitPowered(ISuit suit) {
-		return suit != null
-			&& suit.AsThing.IsAlive()
-			&& suit.Battery.IsAlive()
-			&& !suit.Battery.IsEmpty
-			&& suit.Battery.PowerStored > 0f;
-	}
+	public static bool IsSuitPowered(ISuit suit) =>
+		suit != null && suit.AsThing.IsAlive() && HasBatteryCharge(suit.Battery);
 
 	/// <summary>
 	/// Returns <c>true</c> if <paramref name="human"/> is a powered Droid or wearing a powered EVA suit.
@@ -62,7 +88,7 @@ internal static class PlayerStateHelper {
 	public static bool HasPoweredSuit(Human human) {
 		if (!human.IsAlive()) return false;
 		if (human.SpeciesClass == SpeciesClass.Robot) {
-			return human.RobotBattery.IsAlive() && human.RobotBattery.PowerStored > 0f;
+			return HasBatteryCharge(human.RobotBattery);
 		}
 		return IsSuitPowered(human.Suit);
 	}
@@ -77,7 +103,7 @@ internal static class PlayerStateHelper {
 	/// </summary>
 	public static bool TryGetPoweredSensorLenses(Human human, out SensorLenses lenses) {
 		lenses = human.IsAlive() ? human.GlassesSlot?.Get<SensorLenses>() : null;
-		if (!lenses.IsAlive() || !lenses.OnOff || !lenses.Powered || !lenses.Battery.IsAlive() || lenses.Battery.IsEmpty) {
+		if (!lenses.IsAlive() || !lenses.OnOff || !lenses.Powered || !HasBatteryCharge(lenses.Battery)) {
 			lenses = null;
 			return false;
 		}
@@ -90,10 +116,10 @@ internal static class PlayerStateHelper {
 	public static float GetPrimaryPowerRatio(Human human) {
 		if (!human.IsAlive()) return 1f;
 		if (human.SpeciesClass == SpeciesClass.Robot) {
-			return human.RobotBattery.IsAlive() ? Mathf.Clamp01(human.RobotBattery.PowerRatio) : 0f;
+			return GetBatteryChargeRatio(human.RobotBattery);
 		}
 		BatteryCell suitBattery = human.Suit != null && human.Suit.AsThing.IsAlive() ? human.Suit.Battery : null;
-		return suitBattery.IsAlive() ? Mathf.Clamp01(suitBattery.PowerRatio) : 1f;
+		return suitBattery.IsAlive() ? GetBatteryChargeRatio(suitBattery) : 1f;
 	}
 
 	/// <summary>
@@ -158,22 +184,18 @@ internal static class PlayerStateHelper {
 	private static float GetThingDamageRatio(Thing thing) =>
 		thing.IsAlive() && thing.DamageState != null ? Mathf.Clamp01(thing.DamageState.TotalRatio) : 0f;
 
-	/// <summary>Returns <c>true</c> if <paramref name="cell"/> is live and holds remaining charge.</summary>
-	private static bool HasCellCharge(BatteryCell cell) =>
-		cell.IsAlive() && !cell.IsEmpty && cell.PowerStored > 0f;
-
 	/// <summary>
 	/// Returns <c>true</c> when a Droid's torso battery slot is empty/missing and power is being drawn
 	/// from a backup <see cref="BatteryCell"/> held in the left hand.
 	/// </summary>
 	public static bool IsUsingHandheldAuxBattery(Human human) {
 		if (!human.IsAlive() || human.SpeciesClass != SpeciesClass.Robot) return false;
-		if (HasCellCharge(human.UniformSlot?.Get<BatteryCell>())) {
+		if (HasBatteryCharge(human.UniformSlot?.Get<BatteryCell>())) {
 			return false;
 		}
 		return human.LeftHandSlot != null
 			&& human.LeftHandSlot.Contains<BatteryCell>(out BatteryCell handCell)
-			&& HasCellCharge(handCell);
+			&& HasBatteryCharge(handCell);
 	}
 
 	/// <summary>
@@ -183,7 +205,7 @@ internal static class PlayerStateHelper {
 	public static bool IsDroidOnReserveCapacitor(Human human) {
 		if (!human.IsAlive() || human.SpeciesClass != SpeciesClass.Robot) return false;
 		if (human.IsDead || human.State != EntityState.Alive) return false;
-		return !human.RobotBattery.IsAlive() || human.RobotBattery.IsEmpty || human.RobotBattery.PowerStored <= 0f;
+		return !HasBatteryCharge(human.RobotBattery);
 	}
 
 	/// <summary>
