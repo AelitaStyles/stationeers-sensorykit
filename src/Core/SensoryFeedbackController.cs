@@ -27,6 +27,12 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	private SensorySnapshot _lastSnapshot;
 	private bool _wasYielded;
 
+	/// <summary>Optional hook allowing a host mod (such as Mayday Medical) to project condition vitals onto <see cref="SensorySnapshot"/>.</summary>
+	public delegate void SnapshotPostProcessorDelegate(Human human, ref SensorySnapshot snapshot);
+
+	/// <summary>Optional snapshot post-processor invoked after sampling each frame.</summary>
+	public static SnapshotPostProcessorDelegate SnapshotPostProcessor { get; set; }
+
 	/// <summary>Most recent frame's smoothed physiological/robotic snapshot.</summary>
 	public static SensorySnapshot CurrentSnapshot => Instance != null ? Instance._lastSnapshot : default;
 
@@ -44,14 +50,16 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	/// </summary>
 	public static void NotifySuitVoiceAlertPlaying() {
 		SensoryFeedbackController inst = Instance;
-		if (GameManager.IsBatchMode || inst == null) return;
-		if (!SensoryHost.IsYielded && !SensoryConfig.EffectiveSensoryAudio) return;
+		if (GameManager.IsBatchMode || inst == null || SensoryHost.RefreshYieldIfNeeded() || !SensoryConfig.EffectiveSensoryAudio) {
+			return;
+		}
 
 		if (ShouldTriggerVoiceAlertCrackle(inst._lastSnapshot)) {
 			inst._audio.TriggerCommsCrackle(0.85f);
 		}
 	}
 
+	/// <summary>Returns <c>true</c> when storm exposure, radiation, or critical battery warrants a radio crackle behind voice alerts.</summary>
 	private static bool ShouldTriggerVoiceAlertCrackle(in SensorySnapshot snap) {
 		if (snap.Valid) {
 			return snap.SolarStormExposure > 0.15f || snap.Radiation > 0.35f || snap.SuitBatteryRatio < 0.15f;
@@ -120,9 +128,10 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 	}
 
 	/// <summary>
-	/// Releases procedural audio clips, textures, AudioBundle, and destroys the host on plugin teardown.
+	/// Releases procedural audio clips, textures, embedded audio pack, and destroys the host on plugin teardown.
 	/// </summary>
 	public static void Shutdown() {
+		SnapshotPostProcessor = null;
 		SensoryAudioMessage.ClearSessionState();
 		SensoryFeedbackController inst = Instance;
 		if (inst != null) {
@@ -175,6 +184,7 @@ internal sealed class SensoryFeedbackController : MonoBehaviour {
 
 		float dt = Time.deltaTime;
 		_lastSnapshot = _tracker.Sample(human, dt);
+		SnapshotPostProcessor?.Invoke(human, ref _lastSnapshot);
 		_audio.Tick(human, in _lastSnapshot, dt);
 		_visuals.Tick(in _lastSnapshot, dt);
 	}

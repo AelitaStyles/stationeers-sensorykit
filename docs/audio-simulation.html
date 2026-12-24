@@ -5,7 +5,7 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="color-scheme" content="light dark">
 	<title>Audio, Simulation &amp; Networking | Stationeers Sensory Kit</title>
-	<meta name="description" content="API reference for SensoryAudioMixers, SensoryAudioBundle, SensoryAudioController, CardiacBpmModel, SensoryCurves, SensoryAudioMessage, and SensoryPatches in Stationeers Sensory Kit.">
+	<meta name="description" content="API reference for SensoryAudioMixers, SensoryAudioBundle, SensoryAudioController, CardiacBpmModel, SensoryCurves, SensoryAudioMessage, SensoryRelayRateLimiter, and SensoryPatches in Stationeers Sensory Kit.">
 	<link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -32,6 +32,7 @@
 				<li><a href="#sensory-audio-bundle"><code>SensoryAudioBundle</code></a></li>
 				<li><a href="#sensory-audio-controller"><code>SensoryAudioController</code></a></li>
 				<li><a href="#simulation">Simulation &amp; State</a></li>
+				<li><a href="#organic-bpm-inputs"><code>OrganicBpmInputs</code> &amp; <code>SensorySnapshot</code></a></li>
 				<li><a href="#networking">Multiplayer Networking</a></li>
 				<li><a href="#patches">Harmony Patches</a></li>
 			</ul>
@@ -41,9 +42,9 @@
 			<section class="page-intro">
 				<h1>Audio, Simulation &amp; Networking</h1>
 				<p class="lead">
-					Stationeers mixer resolution, embedded audio loading, 4-channel audio arbitration, pure-maths
-					physiological/Droid simulation, 12-byte <code>LaunchPadBooster</code> remote cues, and vanilla
-					breathing patches.
+					Stationeers mixer resolution, embedded audio decoding, 4-channel audio arbitration, 4-voice pooled
+					3D remote playback, pure-maths physiological and Droid simulation, 12-byte
+					<code>LaunchPadBooster</code> remote cues, and vanilla breathing patches.
 				</p>
 			</section>
 
@@ -75,7 +76,7 @@
 							<tr>
 								<td data-label="Member"><code>EnsureResolved()</code></td>
 								<td data-label="Returns"><code>bool</code></td>
-								<td data-label="Behaviour">Populates cached references from <code>AudioManager.MixerGroups</code>; returns <code>true</code> once <code>Sfx</code> is resolved.</td>
+								<td data-label="Behaviour">Populates cached references from <code>AudioManager.MixerGroups</code>; returns <code>false</code> on headless builds and <code>true</code> once <code>Sfx</code> is resolved.</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>Reset()</code></td>
@@ -91,12 +92,12 @@
 				<h2 id="sensory-audio-bundle"><code>SensoryAudioBundle</code></h2>
 				<p class="decl">internal static class SensoryAudioBundle &middot; Stationeers.SensoryKit &middot; src/Audio/SensoryAudioBundle.cs</p>
 				<p>
-					Loads and caches embedded <code>.wav</code> clips (PCM or IMA-ADPCM) from the mod assembly via
-					<code>Stationeers.PrefabKit.EmbeddedAssetPack</code>
-					(<code>&lt;AssemblyName&gt;.Assets.Audio.&lt;clip&gt;.wav</code>).
-					<code>GetClip(string clipName)</code> returns <code>null</code> on headless servers or missing
-					clips so callers fall back to procedural synthesis; <code>Unload()</code> releases cached clips on
-					shutdown.
+					Decodes and caches embedded <code>.wav</code> clips (PCM or IMA-ADPCM) on demand from the mod
+					assembly via <code>Stationeers.PrefabKit.EmbeddedAssetPack</code>
+					(<code>&lt;AssemblyName&gt;.Assets.Audio.&lt;clip&gt;.wav</code>). Exposes only
+					<code>GetClip(string clipName)</code> (returning <code>null</code> on headless servers or missing
+					clips so callers fall back to procedural synthesis) and <code>Unload()</code> to clear caches and
+					release owned assets on shutdown.
 				</p>
 			</section>
 
@@ -105,7 +106,9 @@
 				<p class="decl">internal sealed partial class SensoryAudioController : IDisposable &middot; Stationeers.SensoryKit &middot; src/Audio/</p>
 				<p>
 					Four-channel audio arbiter (Single Vocal Tract, Visceral BPM Heartbeat/Tinnitus, Physical Surface
-					Contact, Electronics/Geiger/Droid) backed by resource, acoustic, 3D remote, and procedural helpers:
+					Contact, Electronics/Geiger/Droid) split across <code>SensoryAudioController.cs</code>,
+					<code>SensoryAudioController.Channels.cs</code>, and <code>SensoryAudioController.Vocal.cs</code>,
+					backed by resource, acoustic, pooled 3D remote, and procedural helpers:
 				</p>
 				<div tabindex="0" role="region" aria-labelledby="tbl-audio-helpers" class="table-wrapper">
 					<table>
@@ -119,23 +122,23 @@
 						<tbody>
 							<tr>
 								<td data-label="Type"><code>SensoryAudioController</code></td>
-								<td data-label="Role">Arbitrates local 2D sources across all four channels; exposes <code>ShouldHoldBreathAudio</code>, <code>TryConsumePendingVocalCue(Human)</code>, <code>TriggerCommsCrackle(float = 0.85f)</code>, <code>PlayCommsRadioBeep(bool, bool)</code>, <code>PlayColdBootAudio(bool)</code>, and <code>PlayRemoteCue(...)</code>.</td>
+								<td data-label="Role">Arbitrates local 2D sources across all four channels while respecting <code>SuppressHeartbeat</code> and <code>SuppressVocalDistress</code>. Exposes <code>Initialise(Transform)</code>, <code>Tick(Human, in SensorySnapshot, float)</code>, <code>ShouldHoldBreathAudio</code>, <code>TryConsumePendingVocalCue(Human)</code>, <code>TriggerCommsCrackle(float = 0.85f)</code>, <code>PlayCommsRadioBeep(bool isLocal, bool enclosedRig)</code>, <code>PlayColdBootAudio(bool isRobot)</code>, <code>PlayRemoteCue(...)</code>, <code>ClearSessionState()</code>, and <code>Dispose()</code>.</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>SensoryAudioResources</code></td>
-								<td data-label="Role">Loads and caches bundle and procedural <code>AudioClip</code>s, preloads via <code>clip.LoadAudioData()</code>, assigns <code>SFX</code>/<code>External</code>/<code>Occluded</code> mixers, resolves gender-matched cough pools and remote cue variants, and disposes procedural clips on shutdown.</td>
+								<td data-label="Role">Caches embedded and procedural <code>AudioClip</code>s, provides lazy <code>EnsureCommsClipsLoaded()</code> and <code>EnsureColdBootLoaded()</code> (so comms and cold-boot cues play without decoding the full status-effect WAV bank) alongside <code>EnsureClipsLoaded(...)</code>, binds <code>SFX</code>/<code>External</code>/<code>Occluded</code> mixers via <code>EnsureMixerAssigned(localSources, remote3DSources)</code> and <code>ClearMixerState()</code>, resolves gender-matched cough pools (<code>GetCoughPool</code>) and remote cue variants (<code>ResolveRemoteClip</code>), provides <code>Create2DSource</code>, <code>PlayRandomPitched</code>, <code>UpdateLoopVolume</code>, <code>StopLoop</code>, and <code>StopIfPlaying</code>, and disposes owned procedural clips on shutdown.</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>SensoryAudioAcoustics</code></td>
-								<td data-label="Role">Atmospheric propagation (<code>FullAtmosPressureKpa = 3.0f</code>, <code>VacuumCutoffKpa = 0.20f</code>), vacuum-gap midpoint pressure sampling, helium pitch (1.32x above 1 kPa), closed-helmet muffling, and <code>GameAudioSource.OcclusionLayerMask</code> raycasts.</td>
+								<td data-label="Role">Atmospheric propagation (<code>FullAtmosPressureKpa = 3.0f</code>, <code>VacuumCutoffKpa = 0.20f</code>), 3-point midpoint vacuum-gap sampling (<code>TryComputePathPressureKpa</code>), helium pitch (<code>GetHeliumPitch</code>: 1.32x above 1 kPa), airway/suit voice checks (<code>IsSuitVoiceAlertSpeaking</code>, <code>GetLocalHelmetVocalScale</code>, <code>IsEmergencyAirwayState</code>, <code>CanUseVocalTractForReflex</code>, <code>HasBreathableMedium</code>, <code>HasAudibleWorldAtmosphere</code>, <code>GetAtmospherePressureKpa</code>, <code>PlayDroidElectricalFailure</code>), and remote muffling via <code>ComputeRemoteAcoustics</code> (closed helmet 0.42x, wall/room <code>GameAudioSource.OcclusionLayerMask</code> raycasts 0.48x).</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>SensoryRemoteCuePlayer</code></td>
-								<td data-label="Role">3D logarithmic remote audio host (18 m max range) routing cues to <code>Occluded</code> or <code>External</code> mixers via <code>SensoryAudioAcoustics</code>, guarding lifetimes with <code>ModKit.ThingLifetime.IsAlive()</code>.</td>
+								<td data-label="Role">4-voice pooled 3D logarithmic remote audio host (<code>VoicePoolSize = 4</code>, <code>Sources</code>, 1.2 m to 18 m range) with idle-voice selection and round-robin stealing so simultaneous nearby cues never cut off or overwrite in-flight playback. Routes cues to <code>Occluded</code>, <code>External</code>, or <code>SFX</code> mixers via <code>SensoryAudioAcoustics</code>, plays vanilla <code>ElectricalFailure</code> for <code>DroidFault</code>, guards lifetimes with <code>ModKit.ThingLifetime.IsAlive()</code>, and exposes <code>Initialise(Transform)</code>, <code>PlayRemoteCue(...)</code>, <code>Stop()</code>, and <code>ClearReferences()</code>.</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>SensoryProceduralAudio</code></td>
-								<td data-label="Role">Synthesises 44.1 kHz (<code>SampleRate = 44100</code>) mono PCM clips for Geiger-M&uuml;ller clicks, click-free 1.0 s dual-sine tinnitus loops, S1/S2 fallback heartbeats, VHF two-tone beeps, and Quindar PTT release pips.</td>
+								<td data-label="Role">Synthesises 44.1 kHz (<code>SampleRate = 44100</code>) mono PCM clips via <code>CreateGeigerClick()</code>, <code>CreateTinnitusLoop()</code> (click-free 1.0 s dual-sine loop), <code>CreateFallbackHeartbeatS1()</code>, <code>CreateFallbackHeartbeatS2()</code>, <code>CreateCommsIncomingBeep()</code> (VHF two-tone + squelch tail), and <code>CreateCommsTransmitPip()</code> (Quindar PTT release pip), backed by internal sample generators <code>GenerateGeigerClickSamples()</code>, <code>GenerateTinnitusLoopSamples()</code>, <code>GenerateHeartbeatThumpSamples(float f0, float f1, float durSeconds, float amp)</code>, <code>GenerateCommsIncomingBeepSamples()</code>, and <code>GenerateCommsTransmitPipSamples()</code>.</td>
 							</tr>
 						</tbody>
 					</table>
@@ -156,24 +159,73 @@
 						</thead>
 						<tbody>
 							<tr>
-								<td data-label="Type"><code>CardiacBpmModel</code> &amp; <code>OrganicBpmInputs</code></td>
-								<td data-label="Role">Pure-maths heart-rate model (<code>GetRestingBpm</code>: 68.5 Human / 48.0 Zrilian; <code>ComputeOrganicTargetBpm</code>; <code>StepBpm</code>) driven by exertion, stress, G-load, trauma, hypoxia, toxins, suit leaks, dehydration, acute hits, and thermal response via <code>OrganicBpmInputs</code> (<code>CreateHealthyBaseline(bool isZrilian = false)</code>).</td>
+								<td data-label="Type"><code>CardiacBpmModel</code></td>
+								<td data-label="Role">Pure-maths heart-rate model: <code>GetRestingBpm(bool isZrilian)</code> (68.5 Human / 48.0 Zrilian), <code>ComputeOrganicTargetBpm(in OrganicBpmInputs)</code>, and asymmetric adrenaline onset/recovery <code>StepBpm(float currentBpm, float targetBpm, float dt, bool flatline)</code>.</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>SensoryCurves</code></td>
-								<td data-label="Role">Pure 3-stage symptom curves with asymmetric rise/recovery hysteresis (<code>SmoothSymptom</code>), damage spike thresholds (<code>ComputeDamageSpikes</code>), N2O thresholds (<code>SafeN2OKpaHuman = 5f</code>, <code>SafeN2OKpaZrilian = 16f</code>), Droid strain targets, and S1/S2 beat timing (<code>ComputeBeatTiming</code>).</td>
+								<td data-label="Role">Pure 3-stage symptom curves with asymmetric onset/recovery hysteresis (<code>SmoothSymptom</code>), damage spike thresholds (<code>ComputeDamageSpikes</code>), N2O thresholds (<code>SafeN2OKpaHuman = 5f</code>, <code>SafeN2OKpaZrilian = 16f</code>), organic target curves (<code>ComputeHypoxiaTarget</code>, <code>ComputeThermalTargets</code>, <code>ComputeToxinsTarget</code>, <code>ComputeRadiationTarget</code>, <code>ComputeTraumaTarget</code>, <code>ComputeNeedTarget</code>), Droid strain targets (<code>ComputeDroidPowerTarget</code>, <code>ComputeDroidHullTarget</code>, <code>ComputeDroidCellTarget</code>, <code>ComputeDroidThermalTargets</code>), and S1/S2 beat timing (<code>ComputeBeatTiming</code>).</td>
 							</tr>
 							<tr>
-								<td data-label="Type"><code>SensoryStateTracker</code> &amp; <code>SensorySnapshot</code></td>
-								<td data-label="Role">Per-frame physiological, Droid, and worn-gear damage tracker emitting an immutable <code>SensorySnapshot</code>.</td>
+								<td data-label="Type"><code>SensoryStateTracker</code></td>
+								<td data-label="Role">Per-frame physiological, Droid, and worn suit/helmet damage tracker (re-baselining cleanly on gear swap and accumulating low-rate burn ticks) exposing <code>Sample(Human human, float dt)</code> and <code>Reset()</code> to emit a <code>SensorySnapshot</code>.</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>PlayerStateHelper</code></td>
-								<td data-label="Role">Queries for helmet seal, suit power and emergency suits, powered <code>SensorLenses</code>, peak organ damage, Droid reserve capacitor, handheld aux battery, battery damage, and liquid submersion, plus storm/BPM forwarding helpers.</td>
+								<td data-label="Role">Queries for helmet seal (<code>IsEvaVisorHelmet</code>, <code>GetClosedEvaHelmet</code>), suit type and power (<code>IsEmergencySuit</code>, <code>IsSuitPowered</code>, <code>HasPoweredSuit</code>), multiplayer-safe battery charge (<code>HasBatteryCharge</code>, <code>GetBatteryChargeRatio</code>, <code>GetPrimaryPowerRatio</code>), powered <code>SensorLenses</code> (<code>TryGetPoweredSensorLenses</code>), effective temperature (<code>TryGetEffectiveTemperatureC</code>), status flags (<code>IsStatusActive</code>), peak organ damage (<code>GetPeakOrganDamageRatio</code>), Droid reserve capacitor, handheld aux battery, battery damage, and liquid submersion (<code>IsDroidOnReserveCapacitor</code>, <code>IsUsingHandheldAuxBattery</code>, <code>GetDroidBatteryDamageRatio</code>, <code>GetDroidLiquidSubmersion</code>), plus storm and BPM forwarding helpers (<code>TryGetStormExposure</code>, <code>GetSolarStormExposure</code>, <code>GetRestingBpm</code>, <code>ComputeOrganicTargetBpm</code>, <code>StepBpm</code>).</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>PlayerStormAndBpmHelper</code></td>
-								<td data-label="Role">Evaluates outdoor storm exposure with suit wind/radiation shielding (<code>TryGetStormExposure</code>) and samples live <code>Human</code> inputs for <code>CardiacBpmModel</code> (<code>ComputeOrganicTargetBpm</code>).</td>
+								<td data-label="Role">Evaluates outdoor storm exposure with suit wind/radiation shielding (<code>TryGetStormExposure</code>) and samples live <code>Human</code> inputs into <code>OrganicBpmInputs</code> for <code>CardiacBpmModel</code> (<code>ComputeOrganicTargetBpm</code>).</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<section aria-labelledby="organic-bpm-inputs">
+				<h2 id="organic-bpm-inputs"><code>OrganicBpmInputs</code> &amp; <code>SensorySnapshot</code></h2>
+				<p class="decl">internal struct OrganicBpmInputs / internal struct SensorySnapshot &middot; src/Simulation/CardiacBpmModel.cs, SensoryState.cs</p>
+				<p>
+					Data transfer structs decoupling live Unity entities from pure-maths cardiac simulation and downstream
+					audio/visual channels. Host mods can inspect or adjust <code>SensorySnapshot</code> each frame via
+					<code><a href="./host-config.html#sensory-feedback-controller">SensoryFeedbackController.SnapshotPostProcessor</a></code>.
+				</p>
+				<div tabindex="0" role="region" aria-labelledby="tbl-structs" class="table-wrapper">
+					<table>
+						<caption id="tbl-structs">OrganicBpmInputs and SensorySnapshot fields and properties</caption>
+						<thead>
+							<tr>
+								<th scope="col">Struct &amp; Group</th>
+								<th scope="col">Members</th>
+								<th scope="col">Purpose</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td data-label="Struct &amp; Group"><code>OrganicBpmInputs</code> (Core &amp; motion)</td>
+								<td data-label="Members"><code>IsZrilian</code>, <code>IsDead</code>, <code>PeakOrganDamageRatio</code>, <code>UnscaledTime</code>, <code>Speed</code>, <code>Exertion</code>, <code>Stress</code>, <code>GForce</code>, <code>AcuteHitBoost</code>, <code>CreateHealthyBaseline(bool isZrilian = false)</code></td>
+								<td data-label="Purpose">Species baseline, sinusoidal resting rhythm, locomotion/exertion, G-load, and acute injury adrenaline boost.</td>
+							</tr>
+							<tr>
+								<td data-label="Struct &amp; Group"><code>OrganicBpmInputs</code> (Damage, air &amp; thermal)</td>
+								<td data-label="Members"><code>ToxicDamage</code>, <code>StunDamage</code>, <code>RadiationDamage</code>, <code>ToxinsWarning</code>, <code>ToxinsCritical</code>, <code>HydrationRatio</code>, <code>Breathlessness</code>, <code>OxygenQuality</code>, <code>OxygenOrPressureWarning</code>, <code>OxygenOrPressureCritical</code>, <code>LeakWarning</code>, <code>LeakCritical</code>, <code>AirTankLow</code>, <code>TemperatureC</code>, <code>TemperatureHighWarning</code>, <code>TemperatureHighCritical</code>, <code>TemperatureLowWarning</code>, <code>TemperatureLowCritical</code></td>
+								<td data-label="Purpose">Toxin/stun/radiation load, dehydration, hypoxia/pressure panic, suit leaks, low air canister, and species thermal response (Human shivering/bradycardia vs Zrilian torpor/heat overdrive).</td>
+							</tr>
+							<tr>
+								<td data-label="Struct &amp; Group"><code>SensorySnapshot</code> (Identity &amp; equipment)</td>
+								<td data-label="Members"><code>Valid</code>, <code>IsRobot</code>, <code>IsZrilian</code>, <code>IsFemale</code>, <code>IsDead</code>, <code>IsUnconscious</code>, <code>HasClosedHelmet</code>, <code>HasPoweredOptics</code>, <code>HasPoweredSuit</code>, <code>SuitBatteryRatio</code></td>
+								<td data-label="Purpose">Character state and active helmet, optics, suit, and primary battery ratios for the current frame.</td>
+							</tr>
+							<tr>
+								<td data-label="Struct &amp; Group"><code>SensorySnapshot</code> (Severities, spikes &amp; beat)</td>
+								<td data-label="Members"><code>Hypoxia</code>, <code>Hypothermia</code>, <code>Hyperthermia</code>, <code>Radiation</code>, <code>SolarStormExposure</code>, <code>Toxins</code>, <code>Trauma</code>, <code>Hunger</code>, <code>Thirst</code>, <code>Exertion01</code>, <code>DroidPowerStrain</code>, <code>DroidHullDamage</code>, <code>DroidCellDamage</code>, <code>DroidHeatStrain</code>, <code>DroidCryoStrain</code>, <code>DroidSubmersion</code>, <code>DroidOnCapacitor</code>, <code>StunRatio</code>, <code>BruteHitIntensity</code>, <code>BurnTickIntensity</code>, <code>StunSpikeIntensity</code>, <code>DroidFaultIntensity</code>, <code>JustDied</code>, <code>LiveBpm</code>, <code>BeatPulse01</code>, <code>BeatS1Triggered</code>, <code>BeatS2Triggered</code></td>
+								<td data-label="Purpose">Smoothed 0..1 progressive symptom channels (Stage 1: 0 to 0.33, Stage 2: 0.33 to 0.67, Stage 3: 0.67 to 1.0), single-frame damage spikes, and synchronised cardiac S1/S2 phase.</td>
+							</tr>
+							<tr>
+								<td data-label="Struct &amp; Group"><code>SensorySnapshot</code> (Accessibility opt-outs)</td>
+								<td data-label="Members"><code>SuppressHeartbeat</code>, <code>SuppressVocalDistress</code>, <code>SuppressVignette</code>, <code>SuppressCameraMotion</code>, <code>SuppressHudStatic</code></td>
+								<td data-label="Purpose">Optional client-side suppression properties set by a host mod's post-processor: disables heartbeat thumps, vocal distress cues (cough, shiver, winded exhale), tunnel vignette/colour grading (restoring baselines), camera flinch/shiver/sway, or HUD static (ISO grain, Droid H-sync tears, and optic/Droid CMOS radiation flashes).</td>
 							</tr>
 						</tbody>
 					</table>
@@ -187,9 +239,12 @@
 					Broadcasts external cues (<code>DryCough</code>, <code>ColdShiver</code>, <code>BruteHit</code>,
 					<code>BurnSizzle</code>, <code>DroidServo</code>, <code>DroidFault</code>) as a 12-byte
 					<code>LaunchPadBooster</code> <code>INetworkMessage</code> via <code>ModKit.SendToPeers()</code>.
-					Server-side <code>Process(long clientId)</code> checks entity ownership, rate-limits at 0.18 s per
-					<code>(clientId, CueKind)</code>, and relays via <code>this.SendAll(clientId)</code>. Internal cues
-					(heartbeat, stomach rumble, tinnitus, Geiger, visor static) remain local.
+					Server-side <code>Process(long clientId)</code> verifies entity ownership (via
+					<code>Client.Find(clientId)?.RegisteredHuman</code> or <code>OrganBrain.ClientId</code>),
+					rate-limits at 0.18 s per <code>(clientId, CueKind)</code> using monotonic <code>Stopwatch</code>
+					ticks in <code>SensoryRelayRateLimiter</code> with bounded stale-entry pruning, and relays via
+					<code>this.SendAll(clientId)</code>. Internal cues (heartbeat, stomach rumble, tinnitus, Geiger,
+					visor static) remain local.
 				</p>
 				<div tabindex="0" role="region" aria-labelledby="tbl-networking" class="table-wrapper">
 					<table>
@@ -207,15 +262,19 @@
 							</tr>
 							<tr>
 								<td data-label="Type"><code>SensoryAudioMessage</code></td>
-								<td data-label="Members &amp; Behaviour"><code>INetworkMessage</code> with <code>EntityId</code> (<code>long</code>), <code>CueKind</code>, <code>Variant</code>, <code>PitchByte</code>, and <code>VolumeByte</code>; implements <code>Serialize</code>, <code>Deserialize</code>, <code>Process(long clientId)</code>, and internal <code>ClearSessionState()</code>.</td>
+								<td data-label="Members &amp; Behaviour">12-byte <code>INetworkMessage</code> with <code>EntityId</code> (<code>long</code>), <code>CueKind</code>, <code>Variant</code>, <code>PitchByte</code>, and <code>VolumeByte</code>; implements <code>Serialize</code>, <code>Deserialize</code>, <code>Process(long clientId)</code> (guarding on <code>SensoryHost.IsInitialised</code> and <code>RefreshYieldIfNeeded()</code>), and internal <code>ClearSessionState()</code> delegating to <code>SensoryRelayRateLimiter.Clear()</code>.</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>SensoryAudioCodec</code></td>
-								<td data-label="Members &amp; Behaviour">Wire quantisation: <code>EncodePitch</code>/<code>DecodePitch</code> ([0.5, 1.5]), <code>EncodeVolume</code>/<code>DecodeVolume</code> ([0, 1]), and validated <code>DecodeCueKind(byte)</code>.</td>
+								<td data-label="Members &amp; Behaviour">Wire quantisation: <code>EncodePitch</code>/<code>DecodePitch</code> ([0.5, 1.5]), <code>EncodeVolume</code>/<code>DecodeVolume</code> ([0, 1]), and validated <code>DecodeCueKind(byte)</code> (returns <code>None</code> if out of range).</td>
+							</tr>
+							<tr>
+								<td data-label="Type"><code>SensoryRelayRateLimiter</code></td>
+								<td data-label="Members &amp; Behaviour">Monotonic <code>Stopwatch</code> tick rate limiter per <code>(clientId, SensoryCueKind)</code> with <code>MinIntervalSeconds = 0.18</code> (<code>MinIntervalTicks</code>), stale-entry pruning at <code>PruneThresholdEntries = 64</code> entries (dropping entries older than <code>StaleEntrySeconds = 60.0</code> or ahead of <code>nowTicks</code>), <code>TryRecord(long clientId, SensoryCueKind cueKind, long nowTicks)</code>, <code>TrackedCount</code>, and <code>Clear()</code> (called on world unload even on headless dedicated servers).</td>
 							</tr>
 							<tr>
 								<td data-label="Type"><code>SensoryNetwork</code></td>
-								<td data-label="Members &amp; Behaviour"><code>Register(Mod mod)</code> registers <code>SensoryAudioMessage</code>; <code>SendAudio(long entityId, SensoryCueKind cueKind, byte variant, float pitch, float volume)</code> encodes and broadcasts via <code>SendToPeers()</code>.</td>
+								<td data-label="Members &amp; Behaviour"><code>Register(Mod mod)</code> registers <code>SensoryAudioMessage</code>; <code>SendAudio(long entityId, SensoryCueKind cueKind, byte variant, float pitch, float volume)</code> guards on <code>SensoryHost.IsInitialised</code> and <code>RefreshYieldIfNeeded()</code>, encodes, and broadcasts via <code>SendToPeers()</code>.</td>
 							</tr>
 						</tbody>
 					</table>
@@ -224,12 +283,15 @@
 
 			<section aria-labelledby="patches">
 				<h2 id="patches">Harmony Patches</h2>
-				<p class="decl">SensoryPatches &middot; src/Patches/SensoryPatches.cs</p>
+				<p class="decl">internal static class SensoryPatches &middot; src/Patches/SensoryPatches.cs</p>
 				<p>
-					Patches <code>Human.UpdateBreathingAudio</code>, <code>Human.UpdateBreathingState</code>, and
-					<code>Human.PlayBreathAudio</code> for metabolic-stress calming, cold/heat thermal breathing, and
-					single-airway vocal arbitration. No-ops on headless servers or when
-					<code>SensoryHost.IsYielded</code> is <code>true</code>.
+					Patches <code>Human.UpdateBreathingAudio</code> (<code>CalmMetabolicStressPatch</code>),
+					<code>Human.UpdateBreathingState</code> (<code>RealisticThermalBreathingPatch</code>), and
+					<code>Human.PlayBreathAudio</code> (<code>VocalTractArbiterPatch</code>) for metabolic-stress
+					calming, cold/heat thermal breathing, and single-airway vocal arbitration. No-ops on headless
+					servers, when <code>SensoryHost.IsInitialised</code> is <code>false</code>, when
+					<code>SensoryHost.RefreshYieldIfNeeded()</code> returns <code>true</code>, or when
+					<code>SensoryConfig.EffectiveSensoryAudio</code> is <code>false</code>.
 				</p>
 			</section>
 		</div>

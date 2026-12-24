@@ -10,11 +10,15 @@ using Random = UnityEngine.Random;
 namespace Stationeers.SensoryKit;
 
 /// <summary>
-/// Manages bundle and procedural <see cref="AudioClip"/> caching, preloading, mixer group routing,
+/// Manages embedded and procedural <see cref="AudioClip"/> caching, mixer group routing,
 /// and playback utilities for <see cref="SensoryAudioController"/>.
 /// </summary>
 internal sealed class SensoryAudioResources : IDisposable {
 	private bool _clipsLoaded;
+	private bool _commsLoaded;
+	private bool _coldBootLoaded;
+	private bool _ownsHeartbeatS1;
+	private bool _ownsHeartbeatS2;
 	private bool _mixerAssigned;
 
 	/// <summary>Primary SFX mixer group used for local 2D sensory sources.</summary>
@@ -69,7 +73,7 @@ internal sealed class SensoryAudioResources : IDisposable {
 	public AudioClip CommsTxPip { get; private set; }
 
 	/// <summary>
-	/// Loads all bundle clips once, creates procedural fallbacks, binds loop clips, and preloads audio data.
+	/// Loads all embedded status-effect clips once, creates procedural fallbacks, and binds loop clips.
 	/// </summary>
 	public void EnsureClipsLoaded(
 		AudioSource visorStaticLoop,
@@ -80,22 +84,42 @@ internal sealed class SensoryAudioResources : IDisposable {
 		if (_clipsLoaded) return;
 		_clipsLoaded = true;
 
-		LoadBundleClips();
+		LoadEmbeddedClips();
 		LoadProceduralClips();
 		BindLoopClips(visorStaticLoop, commsStaticLoop, droidHumLoop, tinnitusLoop);
-		PreloadAllClips(visorStaticLoop, commsStaticLoop, droidHumLoop);
+	}
+
+	/// <summary>Lazily creates procedural VHF comms clips without decoding the full status-effect WAV bank.</summary>
+	public void EnsureCommsClipsLoaded() {
+		if (_commsLoaded) return;
+		_commsLoaded = true;
+		CommsRxBeep = SensoryProceduralAudio.CreateCommsIncomingBeep();
+		CommsTxPip = SensoryProceduralAudio.CreateCommsTransmitPip();
+	}
+
+	/// <summary>Lazily loads the suit cold-boot clip without decoding unrelated status-effect WAV clips.</summary>
+	public void EnsureColdBootLoaded() {
+		if (_coldBootLoaded) return;
+		_coldBootLoaded = true;
+		SuitColdBoot = SensoryAudioBundle.GetClip("suit_cold_boot");
 	}
 
 	/// <summary>
-	/// Loads all one-shot clips from the embedded audio pack/bundle with procedural heartbeat fallbacks.
+	/// Loads all one-shot clips from the embedded audio pack with procedural heartbeat fallbacks.
 	/// </summary>
-	private void LoadBundleClips() {
-		HeartbeatS1 = SensoryAudioBundle.GetClip("heartbeat_s1") ?? SensoryProceduralAudio.CreateFallbackHeartbeatS1();
-		HeartbeatS2 = SensoryAudioBundle.GetClip("heartbeat_s2") ?? SensoryProceduralAudio.CreateFallbackHeartbeatS2();
+	private void LoadEmbeddedClips() {
+		AudioClip s1 = SensoryAudioBundle.GetClip("heartbeat_s1");
+		_ownsHeartbeatS1 = s1 == null;
+		HeartbeatS1 = s1 != null ? s1 : SensoryProceduralAudio.CreateFallbackHeartbeatS1();
+
+		AudioClip s2 = SensoryAudioBundle.GetClip("heartbeat_s2");
+		_ownsHeartbeatS2 = s2 == null;
+		HeartbeatS2 = s2 != null ? s2 : SensoryProceduralAudio.CreateFallbackHeartbeatS2();
+
 		StomachRumble = SensoryAudioBundle.GetClip("stomach_rumble");
 		ColdShiver = SensoryAudioBundle.GetClip("cold_shiver");
 		DroidServo = SensoryAudioBundle.GetClip("droid_servo_stress");
-		SuitColdBoot = SensoryAudioBundle.GetClip("suit_cold_boot");
+		EnsureColdBootLoaded();
 
 		CoughFemClips = CollectNonNull(SensoryAudioBundle.GetClip("cough_fem"));
 		CoughMascClips = CollectNonNull(
@@ -120,8 +144,7 @@ internal sealed class SensoryAudioResources : IDisposable {
 	private void LoadProceduralClips() {
 		GeigerClick = SensoryProceduralAudio.CreateGeigerClick();
 		TinnitusClip = SensoryProceduralAudio.CreateTinnitusLoop();
-		CommsRxBeep = SensoryProceduralAudio.CreateCommsIncomingBeep();
-		CommsTxPip = SensoryProceduralAudio.CreateCommsTransmitPip();
+		EnsureCommsClipsLoaded();
 	}
 
 	/// <summary>
@@ -140,44 +163,26 @@ internal sealed class SensoryAudioResources : IDisposable {
 	}
 
 	/// <summary>
-	/// Eagerly decodes bundle clips so their first playback trigger never hitches or drops.
-	/// </summary>
-	private void PreloadAllClips(AudioSource visorStaticLoop, AudioSource commsStaticLoop, AudioSource droidHumLoop) {
-		// Bundle clips are imported with Preload Audio Data disabled; load them now so the first
-		// trigger of each cue is not silently dropped or hitched while Unity decodes on demand.
-		PreloadClip(HeartbeatS1);
-		PreloadClip(HeartbeatS2);
-		PreloadClip(StomachRumble);
-		PreloadClip(ColdShiver);
-		PreloadClip(DroidServo);
-		PreloadClip(SuitColdBoot);
-		PreloadClips(CoughFemClips);
-		PreloadClips(CoughMascClips);
-		PreloadClips(BurnClips);
-		PreloadClips(BruteClips);
-		PreloadClip(visorStaticLoop?.clip);
-		PreloadClip(commsStaticLoop?.clip);
-		PreloadClip(droidHumLoop?.clip);
-	}
-
-	/// <summary>
 	/// Resolves Stationeers' <c>SFX</c>, <c>External</c>, and <c>Occluded</c> mixer groups
-	/// and assigns them to the supplied 2D sources and 3D remote source.
+	/// and assigns them to the supplied 2D sources and pooled 3D remote sources.
 	/// </summary>
-	public void EnsureMixerAssigned(AudioSource[] localSources, AudioSource remote3DSource) {
+	public void EnsureMixerAssigned(AudioSource[] localSources, AudioSource[] remote3DSources) {
 		if (_mixerAssigned || !SensoryAudioMixers.EnsureResolved()) return;
 
 		SfxGroup = SensoryAudioMixers.Sfx;
 		ExternalGroup = SensoryAudioMixers.External;
 		OccludedGroup = SensoryAudioMixers.Occluded;
 
-		if (localSources != null) {
-			for (int i = 0; i < localSources.Length; i++) {
-				AssignMixer(localSources[i], SfxGroup);
-			}
-		}
-		AssignMixer(remote3DSource, ExternalGroup ?? SfxGroup);
+		AssignMixerToArray(localSources, SfxGroup);
+		AssignMixerToArray(remote3DSources, ExternalGroup != null ? ExternalGroup : SfxGroup);
 		_mixerAssigned = true;
+	}
+
+	private static void AssignMixerToArray(AudioSource[] sources, AudioMixerGroup group) {
+		if (sources == null) return;
+		for (int i = 0; i < sources.Length; i++) {
+			AssignMixer(sources[i], group);
+		}
 	}
 
 	/// <summary>
@@ -188,7 +193,6 @@ internal sealed class SensoryAudioResources : IDisposable {
 		SfxGroup = null;
 		ExternalGroup = null;
 		OccludedGroup = null;
-		SensoryAudioMixers.Reset();
 	}
 
 	/// <summary>
@@ -221,8 +225,8 @@ internal sealed class SensoryAudioResources : IDisposable {
 		DestroyClip(TinnitusClip);
 		DestroyClip(CommsRxBeep);
 		DestroyClip(CommsTxPip);
-		if (HeartbeatS1 != null && HeartbeatS1.name.StartsWith("SensoryKit_Proc_")) DestroyClip(HeartbeatS1);
-		if (HeartbeatS2 != null && HeartbeatS2.name.StartsWith("SensoryKit_Proc_")) DestroyClip(HeartbeatS2);
+		if (_ownsHeartbeatS1) DestroyClip(HeartbeatS1);
+		if (_ownsHeartbeatS2) DestroyClip(HeartbeatS2);
 
 		GeigerClick = null;
 		TinnitusClip = null;
@@ -239,6 +243,10 @@ internal sealed class SensoryAudioResources : IDisposable {
 		BurnClips = null;
 		BruteClips = null;
 		_clipsLoaded = false;
+		_commsLoaded = false;
+		_coldBootLoaded = false;
+		_ownsHeartbeatS1 = false;
+		_ownsHeartbeatS2 = false;
 	}
 
 	/// <summary>
@@ -330,21 +338,6 @@ internal sealed class SensoryAudioResources : IDisposable {
 	/// <summary>Assigns <paramref name="group"/> as the output mixer of <paramref name="source"/> when non-null.</summary>
 	private static void AssignMixer(AudioSource source, AudioMixerGroup group) {
 		if (source != null) source.outputAudioMixerGroup = group;
-	}
-
-	/// <summary>Triggers asynchronous/eager PCM decoding if <paramref name="clip"/> is currently unloaded.</summary>
-	private static void PreloadClip(AudioClip clip) {
-		if (clip != null && clip.loadState == AudioDataLoadState.Unloaded) {
-			clip.LoadAudioData();
-		}
-	}
-
-	/// <summary>Preloads every clip in <paramref name="clips"/>.</summary>
-	private static void PreloadClips(AudioClip[] clips) {
-		if (clips == null) return;
-		for (int i = 0; i < clips.Length; i++) {
-			PreloadClip(clips[i]);
-		}
 	}
 
 	/// <summary>Selects a clip variant from <paramref name="clips"/> using wrapped indexing.</summary>

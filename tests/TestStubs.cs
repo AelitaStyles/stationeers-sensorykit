@@ -6,7 +6,7 @@ using System;
 namespace UnityEngine;
 
 /// <summary>
-/// Minimal standalone test stub for <c>UnityEngine.Mathf</c> so pure-math mod code compiles
+/// Minimal standalone test stub for <c>UnityEngine.Mathf</c> so pure-maths mod code compiles
 /// and executes under <c>dotnet test</c> with zero Unity or Stationeers assemblies.
 /// </summary>
 internal static class Mathf {

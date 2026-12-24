@@ -101,10 +101,9 @@ internal sealed partial class SensoryAudioController {
 	/// </summary>
 	private void SyncVocalMixerToBreathChannel(Human human) {
 		if (_vocalSource == null) return;
-		AudioMixerGroup breathMixer = human?._breathAudioSource?.AudioSource != null
-			? human._breathAudioSource.AudioSource.outputAudioMixerGroup
-			: null;
-		AudioMixerGroup target = breathMixer ?? _resources.SfxGroup;
+		AudioSource breathSrc = ResolveBreathAudioSource(human);
+		AudioMixerGroup breathMixer = breathSrc != null ? breathSrc.outputAudioMixerGroup : null;
+		AudioMixerGroup target = breathMixer != null ? breathMixer : _resources.SfxGroup;
 		if (target != null && _vocalSource.outputAudioMixerGroup != target) {
 			_vocalSource.outputAudioMixerGroup = target;
 		}
@@ -114,11 +113,14 @@ internal sealed partial class SensoryAudioController {
 	/// Stops any mid-clip breath on <paramref name="human"/>'s vanilla breathing channel before a Tier 0/1 preemption.
 	/// </summary>
 	private static void StopActiveBreathClip(Human human) {
-		AudioSource src = human?._breathAudioSource?.AudioSource;
+		AudioSource src = ResolveBreathAudioSource(human);
 		if (src != null && src.isPlaying) {
 			src.Stop();
 		}
 	}
+
+	private static AudioSource ResolveBreathAudioSource(Human human) =>
+		human != null && human._breathAudioSource != null ? human._breathAudioSource.AudioSource : null;
 
 	/// <summary>
 	/// Returns <c>true</c> while <paramref name="human"/>'s vanilla breathing audio source is mid-clip.

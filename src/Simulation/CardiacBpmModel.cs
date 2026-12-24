@@ -9,32 +9,59 @@ namespace Stationeers.SensoryKit;
 /// Pure-data physiological inputs for <see cref="CardiacBpmModel.ComputeOrganicTargetBpm"/>.
 /// </summary>
 internal struct OrganicBpmInputs {
+	/// <summary><c>true</c> for reptilian Zrilian physiology; <c>false</c> for Human.</summary>
 	public bool IsZrilian { get; set; }
+	/// <summary><c>true</c> when the character is dead.</summary>
 	public bool IsDead { get; set; }
+	/// <summary>Highest normalised organ damage ratio in [0, 1].</summary>
 	public float PeakOrganDamageRatio { get; set; }
+	/// <summary>Monotonic unscaled time in seconds for resting sinus rhythm modulation.</summary>
 	public float UnscaledTime { get; set; }
+	/// <summary>Current movement speed in m/s.</summary>
 	public float Speed { get; set; }
+	/// <summary>Sustained physical exertion level in [0, 1].</summary>
 	public float Exertion { get; set; }
+	/// <summary>Acute physiological or psychological stress in [0, 1].</summary>
 	public float Stress { get; set; }
+	/// <summary>Experienced acceleration load in standard g.</summary>
 	public float GForce { get; set; }
+	/// <summary>Transient adrenaline spike following an acute injury in [0, 1].</summary>
 	public float AcuteHitBoost { get; set; }
+	/// <summary>Current toxic damage value.</summary>
 	public float ToxicDamage { get; set; }
+	/// <summary>Current stun damage value.</summary>
 	public float StunDamage { get; set; }
+	/// <summary>Current radiation damage value.</summary>
 	public float RadiationDamage { get; set; }
+	/// <summary><c>true</c> when the inhaled atmosphere carries a toxin warning.</summary>
 	public bool ToxinsWarning { get; set; }
+	/// <summary><c>true</c> when the inhaled atmosphere carries a critical toxin alert.</summary>
 	public bool ToxinsCritical { get; set; }
+	/// <summary>Normalised hydration ratio in [0, 1].</summary>
 	public float HydrationRatio { get; set; }
+	/// <summary>Air-hunger breathlessness level in [0, 1].</summary>
 	public float Breathlessness { get; set; }
+	/// <summary>Normalised breathable oxygen quality in [0, 1].</summary>
 	public float OxygenQuality { get; set; }
+	/// <summary><c>true</c> when oxygen or pressure is at warning level.</summary>
 	public bool OxygenOrPressureWarning { get; set; }
+	/// <summary><c>true</c> when oxygen or pressure is at critical level.</summary>
 	public bool OxygenOrPressureCritical { get; set; }
+	/// <summary><c>true</c> when suit integrity shows a leak warning.</summary>
 	public bool LeakWarning { get; set; }
+	/// <summary><c>true</c> when suit integrity shows a critical leak.</summary>
 	public bool LeakCritical { get; set; }
+	/// <summary><c>true</c> when the suit air tank is critically low.</summary>
 	public bool AirTankLow { get; set; }
+	/// <summary>Ambient or suit internal temperature in degrees Celsius.</summary>
 	public float TemperatureC { get; set; }
+	/// <summary><c>true</c> when high-temperature warning is active.</summary>
 	public bool TemperatureHighWarning { get; set; }
+	/// <summary><c>true</c> when critical high-temperature alert is active.</summary>
 	public bool TemperatureHighCritical { get; set; }
+	/// <summary><c>true</c> when low-temperature warning is active.</summary>
 	public bool TemperatureLowWarning { get; set; }
+	/// <summary><c>true</c> when critical low-temperature alert is active.</summary>
 	public bool TemperatureLowCritical { get; set; }
 
 	/// <summary>

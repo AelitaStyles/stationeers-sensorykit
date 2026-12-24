@@ -137,12 +137,11 @@ internal sealed partial class SensoryAudioController : IDisposable {
 	/// </summary>
 	public void PlayCommsRadioBeep(bool isLocal, bool enclosedRig) {
 		if (GameManager.IsBatchMode || _host == null || _oneShot == null) return;
-		float masterVol = SensoryConfig.SensoryAudioVolume != null
-			? Mathf.Clamp01(SensoryConfig.SensoryAudioVolume.Value)
-			: 0.85f;
+		float masterVol = SensoryConfig.EffectiveSensoryAudioVolume;
 		if (masterVol <= 0.001f) return;
 
-		EnsureAudioReady();
+		_resources.EnsureCommsClipsLoaded();
+		_resources.EnsureMixerAssigned(_allLocalSources, _remotePlayer.Sources);
 		AudioClip clip = isLocal ? _resources.CommsTxPip : _resources.CommsRxBeep;
 		if (clip == null) return;
 
@@ -161,7 +160,8 @@ internal sealed partial class SensoryAudioController : IDisposable {
 		float masterVol = SensoryConfig.EffectiveSensoryAudioVolume;
 		if (masterVol <= 0.001f) return;
 
-		EnsureAudioReady();
+		_resources.EnsureColdBootLoaded();
+		_resources.EnsureMixerAssigned(_allLocalSources, _remotePlayer.Sources);
 		if (_resources.SuitColdBoot == null) return;
 
 		_bootSource.pitch = isRobot ? 0.94f : 1.0f;
@@ -208,7 +208,7 @@ internal sealed partial class SensoryAudioController : IDisposable {
 	/// <summary>Ensures clips are loaded/preloaded and mixer groups are bound to all audio sources.</summary>
 	private void EnsureAudioReady() {
 		_resources.EnsureClipsLoaded(_visorStaticLoop, _commsStaticLoop, _droidHumLoop, _tinnitusLoop);
-		_resources.EnsureMixerAssigned(_allLocalSources, _remotePlayer.Source);
+		_resources.EnsureMixerAssigned(_allLocalSources, _remotePlayer.Sources);
 	}
 
 	/// <summary>Decrements per-channel refractory cooldowns by <paramref name="clampedDt"/>.</summary>

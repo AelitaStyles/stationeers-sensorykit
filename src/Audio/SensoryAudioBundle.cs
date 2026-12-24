@@ -16,13 +16,7 @@ namespace Stationeers.SensoryKit;
 /// when a clip is unavailable so callers can fall back to procedural audio.
 /// </summary>
 internal static class SensoryAudioBundle {
-	private static readonly Assembly ExecutingAssembly = Assembly.GetExecutingAssembly();
-	private static readonly string AssemblyName = ExecutingAssembly.GetName().Name;
-
-	private static readonly EmbeddedAssetPack AssetPack = new(
-		ExecutingAssembly,
-		AssemblyName + ".Assets."
-	);
+	private static readonly EmbeddedAssetPack AssetPack = new(Assembly.GetExecutingAssembly());
 
 	private static readonly Dictionary<string, AudioClip> ClipCache = new(StringComparer.OrdinalIgnoreCase);
 

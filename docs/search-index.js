@@ -16,7 +16,7 @@ window.DOCS_INDEX = [
 		"title": "EnsureResolved()",
 		"page": "Audio, Simulation & Networking · SensoryAudioMixers",
 		"href": "./audio-simulation.html#sensory-audio-mixers",
-		"summary": "Populates cached references from AudioManager.MixerGroups; returns true once Sfx is resolved."
+		"summary": "Populates cached references from AudioManager.MixerGroups; returns false on headless builds and true once Sfx is resolved."
 	},
 	{
 		"title": "Reset()",
@@ -28,43 +28,43 @@ window.DOCS_INDEX = [
 		"title": "SensoryAudioBundle",
 		"page": "Audio, Simulation & Networking",
 		"href": "./audio-simulation.html#sensory-audio-bundle",
-		"summary": "Loads and caches embedded .wav clips (PCM or IMA-ADPCM) via Stationeers.PrefabKit.EmbeddedAssetPack. Exposes GetClip(string) and Unload()."
+		"summary": "Decodes and caches embedded .wav clips (PCM or IMA-ADPCM) on demand via Stationeers.PrefabKit.EmbeddedAssetPack. Exposes GetClip(string) and Unload()."
 	},
 	{
 		"title": "SensoryAudioController & Audio Helpers",
 		"page": "Audio, Simulation & Networking",
 		"href": "./audio-simulation.html#sensory-audio-controller",
-		"summary": "Four-channel audio arbiter (Single Vocal Tract, Visceral BPM Heartbeat/Tinnitus, Physical Surface Contact, Electronics/Geiger/Droid) with resource, acoustic, 3D remote, and procedural helpers."
+		"summary": "Four-channel audio arbiter (Single Vocal Tract, Visceral BPM Heartbeat/Tinnitus, Physical Surface Contact, Electronics/Geiger/Droid) with resource, acoustic, 4-voice pooled 3D remote, and procedural helpers."
 	},
 	{
 		"title": "SensoryAudioController",
 		"page": "Audio, Simulation & Networking · SensoryAudioController & Audio Helpers",
 		"href": "./audio-simulation.html#sensory-audio-controller",
-		"summary": "Arbitrates local 2D sources across all four channels; exposes ShouldHoldBreathAudio, TryConsumePendingVocalCue(Human), TriggerCommsCrackle, PlayCommsRadioBeep, PlayColdBootAudio, and PlayRemoteCue."
+		"summary": "Arbitrates local 2D sources across all four channels while respecting SuppressHeartbeat and SuppressVocalDistress; exposes ShouldHoldBreathAudio, TryConsumePendingVocalCue(Human), TriggerCommsCrackle, PlayCommsRadioBeep, PlayColdBootAudio, and PlayRemoteCue."
 	},
 	{
 		"title": "SensoryAudioResources",
 		"page": "Audio, Simulation & Networking · SensoryAudioController & Audio Helpers",
 		"href": "./audio-simulation.html#sensory-audio-controller",
-		"summary": "Loads and caches bundle and procedural AudioClips, preloads via clip.LoadAudioData(), assigns SFX/External/Occluded mixers, resolves cough pools and remote cue variants, and disposes procedural clips."
+		"summary": "Caches embedded and procedural AudioClips with lazy EnsureCommsClipsLoaded() and EnsureColdBootLoaded(), assigns SFX/External/Occluded mixers, resolves cough pools and remote cue variants, and disposes owned procedural clips."
 	},
 	{
 		"title": "SensoryAudioAcoustics",
 		"page": "Audio, Simulation & Networking · SensoryAudioController & Audio Helpers",
 		"href": "./audio-simulation.html#sensory-audio-controller",
-		"summary": "Atmospheric propagation (FullAtmosPressureKpa = 3.0f, VacuumCutoffKpa = 0.20f), vacuum-gap midpoint pressure sampling, helium pitch, closed-helmet muffling, and OcclusionLayerMask raycasts."
+		"summary": "Atmospheric propagation (FullAtmosPressureKpa = 3.0f, VacuumCutoffKpa = 0.20f), 3-point vacuum-gap midpoint pressure sampling, helium pitch (1.32x), closed-helmet muffling, and OcclusionLayerMask raycasts."
 	},
 	{
 		"title": "SensoryRemoteCuePlayer",
 		"page": "Audio, Simulation & Networking · SensoryAudioController & Audio Helpers",
 		"href": "./audio-simulation.html#sensory-audio-controller",
-		"summary": "3D logarithmic remote audio host (18 m max range) routing cues to Occluded or External mixers via SensoryAudioAcoustics."
+		"summary": "4-voice pooled 3D logarithmic remote audio host (1.2 m to 18 m range) with round-robin voice stealing routing cues to Occluded, External, or SFX mixers via SensoryAudioAcoustics."
 	},
 	{
 		"title": "SensoryProceduralAudio",
 		"page": "Audio, Simulation & Networking · SensoryAudioController & Audio Helpers",
 		"href": "./audio-simulation.html#sensory-audio-controller",
-		"summary": "Synthesises 44.1 kHz (SampleRate = 44100) mono PCM clips for Geiger-Müller clicks, click-free 1.0 s dual-sine tinnitus loops, S1/S2 fallback heartbeats, VHF two-tone beeps, and Quindar PTT release pips."
+		"summary": "Synthesises 44.1 kHz (SampleRate = 44100) mono PCM clips for Geiger-Müller clicks, click-free 1.0 s dual-sine tinnitus loops, S1/S2 fallback heartbeats (GenerateHeartbeatThumpSamples), VHF two-tone beeps, and Quindar PTT release pips."
 	},
 	{
 		"title": "Simulation & State",
@@ -73,40 +73,58 @@ window.DOCS_INDEX = [
 		"summary": "Pure-maths cardiac BPM model, 3-stage symptom hysteresis curves, physiological/Droid state tracking, and shared player/storm queries."
 	},
 	{
-		"title": "CardiacBpmModel & OrganicBpmInputs",
+		"title": "CardiacBpmModel",
 		"page": "Audio, Simulation & Networking · Simulation & State",
 		"href": "./audio-simulation.html#simulation",
-		"summary": "Pure-maths heart-rate model (GetRestingBpm, ComputeOrganicTargetBpm, StepBpm) driven by exertion, stress, G-load, trauma, hypoxia, toxins, suit leaks, dehydration, acute hits, and thermal response."
+		"summary": "Pure-maths heart-rate model: GetRestingBpm (68.5 Human / 48.0 Zrilian), ComputeOrganicTargetBpm, and asymmetric onset/recovery StepBpm."
 	},
 	{
 		"title": "SensoryCurves",
 		"page": "Audio, Simulation & Networking · Simulation & State",
 		"href": "./audio-simulation.html#simulation",
-		"summary": "Pure 3-stage symptom curves with asymmetric hysteresis (SmoothSymptom), ComputeDamageSpikes, SafeN2OKpaHuman/SafeN2OKpaZrilian, Droid strain targets, and ComputeBeatTiming."
+		"summary": "Pure 3-stage symptom curves with asymmetric hysteresis (SmoothSymptom), ComputeDamageSpikes, SafeN2OKpaHuman/SafeN2OKpaZrilian, organic and Droid strain targets, and ComputeBeatTiming."
 	},
 	{
-		"title": "SensoryStateTracker & SensorySnapshot",
+		"title": "SensoryStateTracker",
 		"page": "Audio, Simulation & Networking · Simulation & State",
 		"href": "./audio-simulation.html#simulation",
-		"summary": "Per-frame physiological, Droid, and worn-gear damage tracker emitting an immutable SensorySnapshot."
+		"summary": "Per-frame physiological, Droid, and worn suit/helmet damage tracker exposing Sample(Human, float) and Reset() to emit a SensorySnapshot."
 	},
 	{
 		"title": "PlayerStateHelper",
 		"page": "Audio, Simulation & Networking · Simulation & State",
 		"href": "./audio-simulation.html#simulation",
-		"summary": "Queries for helmet seal, suit power and emergency suits, powered SensorLenses, peak organ damage, Droid reserve capacitor, handheld aux battery, battery damage, liquid submersion, and storm/BPM forwarding."
+		"summary": "Queries for helmet seal, suit power and emergency suits, multiplayer-safe battery charge, powered SensorLenses, peak organ damage, Droid reserve capacitor, handheld aux battery, battery damage, liquid submersion, and storm/BPM forwarding."
 	},
 	{
 		"title": "PlayerStormAndBpmHelper",
 		"page": "Audio, Simulation & Networking · Simulation & State",
 		"href": "./audio-simulation.html#simulation",
-		"summary": "Evaluates outdoor storm exposure with suit wind/radiation shielding (TryGetStormExposure) and samples live Human inputs for CardiacBpmModel (ComputeOrganicTargetBpm)."
+		"summary": "Evaluates outdoor storm exposure with suit wind/radiation shielding (TryGetStormExposure) and samples live Human inputs into OrganicBpmInputs for CardiacBpmModel."
+	},
+	{
+		"title": "OrganicBpmInputs",
+		"page": "Audio, Simulation & Networking · OrganicBpmInputs & SensorySnapshot",
+		"href": "./audio-simulation.html#organic-bpm-inputs",
+		"summary": "Pure-data physiological input struct for CardiacBpmModel (motion, exertion, G-load, damage, toxins, hydration, hypoxia, leaks, temperature alerts, and CreateHealthyBaseline)."
+	},
+	{
+		"title": "SensorySnapshot",
+		"page": "Audio, Simulation & Networking · OrganicBpmInputs & SensorySnapshot",
+		"href": "./audio-simulation.html#organic-bpm-inputs",
+		"summary": "Per-frame physiological/Droid snapshot carrying smoothed 0..1 severities, damage spikes, cardiac S1/S2 phase, and accessibility opt-out suppressions (SuppressHeartbeat, SuppressVocalDistress, SuppressVignette, SuppressCameraMotion, SuppressHudStatic)."
+	},
+	{
+		"title": "SuppressHudStatic",
+		"page": "Audio, Simulation & Networking · OrganicBpmInputs & SensorySnapshot",
+		"href": "./audio-simulation.html#organic-bpm-inputs",
+		"summary": "SensorySnapshot accessibility property suppressing ISO grain, Droid H-sync tear bands, and optic/Droid CMOS radiation flashes."
 	},
 	{
 		"title": "Multiplayer Networking",
 		"page": "Audio, Simulation & Networking",
 		"href": "./audio-simulation.html#networking",
-		"summary": "Broadcasts external cues (DryCough, ColdShiver, BruteHit, BurnSizzle, DroidServo, DroidFault) as a 12-byte LaunchPadBooster INetworkMessage with server ownership checks and 0.18 s rate limiting."
+		"summary": "Broadcasts external cues (DryCough, ColdShiver, BruteHit, BurnSizzle, DroidServo, DroidFault) as a 12-byte LaunchPadBooster INetworkMessage with server ownership checks and monotonic Stopwatch rate limiting."
 	},
 	{
 		"title": "SensoryCueKind",
@@ -118,7 +136,7 @@ window.DOCS_INDEX = [
 		"title": "SensoryAudioMessage",
 		"page": "Audio, Simulation & Networking · Multiplayer Networking",
 		"href": "./audio-simulation.html#networking",
-		"summary": "INetworkMessage with EntityId, CueKind, Variant, PitchByte, VolumeByte; implements Serialize, Deserialize, Process(long clientId), and ClearSessionState()."
+		"summary": "12-byte INetworkMessage with EntityId, CueKind, Variant, PitchByte, VolumeByte; implements Serialize, Deserialize, Process(long clientId), and ClearSessionState()."
 	},
 	{
 		"title": "SensoryAudioCodec",
@@ -127,34 +145,52 @@ window.DOCS_INDEX = [
 		"summary": "Wire quantisation: EncodePitch/DecodePitch ([0.5, 1.5]), EncodeVolume/DecodeVolume ([0, 1]), and validated DecodeCueKind(byte)."
 	},
 	{
+		"title": "SensoryRelayRateLimiter",
+		"page": "Audio, Simulation & Networking · Multiplayer Networking",
+		"href": "./audio-simulation.html#networking",
+		"summary": "Monotonic Stopwatch tick rate limiter per (clientId, SensoryCueKind) with 0.18 s minimum interval, bounded 64-entry stale pruning (60 s TTL), TryRecord, TrackedCount, and Clear()."
+	},
+	{
 		"title": "SensoryNetwork",
 		"page": "Audio, Simulation & Networking · Multiplayer Networking",
 		"href": "./audio-simulation.html#networking",
-		"summary": "Register(Mod) registers SensoryAudioMessage; SendAudio(long, SensoryCueKind, byte, float, float) encodes and broadcasts via SendToPeers()."
+		"summary": "Register(Mod) registers SensoryAudioMessage; SendAudio(long, SensoryCueKind, byte, float, float) guards on IsInitialised/RefreshYieldIfNeeded(), encodes, and broadcasts via SendToPeers()."
 	},
 	{
 		"title": "Harmony Patches (SensoryPatches)",
 		"page": "Audio, Simulation & Networking",
 		"href": "./audio-simulation.html#patches",
-		"summary": "Patches Human.UpdateBreathingAudio, Human.UpdateBreathingState, and Human.PlayBreathAudio for metabolic-stress calming, thermal breathing, and single-airway vocal arbitration."
+		"summary": "Patches Human.UpdateBreathingAudio, Human.UpdateBreathingState, and Human.PlayBreathAudio for metabolic-stress calming, thermal breathing, and single-airway vocal arbitration; guards on headless mode, IsInitialised, RefreshYieldIfNeeded(), and EffectiveSensoryAudio."
 	},
 	{
 		"title": "SensoryHost",
 		"page": "Host, Config & Visuals",
 		"href": "./host-config.html#sensory-host",
-		"summary": "Wires config binding, LaunchPadBooster message registration, ModLifecycle world-clear and shutdown hooks, companion yielding, and SensoryFeedbackController."
+		"summary": "Wires config binding, LaunchPadBooster message registration, ModLifecycle world-clear and shutdown hooks, ModKit.AssemblyProbe companion yielding, and SensoryFeedbackController."
 	},
 	{
 		"title": "Initialise(ManualLogSource log, ConfigFile config, ModLifecycle lifecycle, Mod mod, Func<bool> shouldYield = null)",
 		"page": "Host, Config & Visuals · SensoryHost",
 		"href": "./host-config.html#sensory-host",
-		"summary": "Binds SensoryConfig, registers SensoryAudioMessage on mod.Networking, hooks OnClearWorld and OnShutdown on lifecycle, subscribes to AppDomain.AssemblyLoad, and spawns SensoryFeedbackController."
+		"summary": "Sets IsInitialised, creates a ModKit.AssemblyProbe when shouldYield is non-null, runs RefreshYieldIfNeeded(), binds SensoryConfig, registers SensoryAudioMessage, hooks ModLifecycle, and spawns SensoryFeedbackController."
 	},
 	{
-		"title": "internal bool IsYielded",
+		"title": "IsInitialised",
+		"page": "Host, Config & Visuals · SensoryHost",
+		"href": "./host-config.html#sensory-host",
+		"summary": "Volatile flag that is true after Initialise and before Shutdown, preventing unused copies of the kit compiled into non-sensory mods from running patches or handling messages."
+	},
+	{
+		"title": "IsYielded",
 		"page": "Host, Config & Visuals · SensoryHost",
 		"href": "./host-config.html#sensory-host",
 		"summary": "Volatile flag set when a companion mod owns sensory audio and visuals, keeping this copy idle."
+	},
+	{
+		"title": "RefreshYieldIfNeeded()",
+		"page": "Host, Config & Visuals · SensoryHost",
+		"href": "./host-config.html#sensory-host",
+		"summary": "Re-evaluates shouldYield via ModKit.AssemblyProbe.ShouldProbe() only when a new non-dynamic assembly has loaded; zero-allocation fast path that latches true once yielded."
 	},
 	{
 		"title": "SensoryPreset & SensoryConfig",
@@ -205,10 +241,16 @@ window.DOCS_INDEX = [
 		"summary": "[DefaultExecutionOrder(250)] persistent host via ModKit.SingletonHost driving SensoryStateTracker, SensoryAudioController, and lazy SensoryVisualOverlay."
 	},
 	{
+		"title": "SnapshotPostProcessor",
+		"page": "Host, Config & Visuals · SensoryFeedbackController",
+		"href": "./host-config.html#sensory-feedback-controller",
+		"summary": "Optional SnapshotPostProcessorDelegate invoked after sampling each frame so a host mod can project extra vitals or accessibility suppression flags onto SensorySnapshot."
+	},
+	{
 		"title": "CurrentSnapshot",
 		"page": "Host, Config & Visuals · SensoryFeedbackController",
 		"href": "./host-config.html#sensory-feedback-controller",
-		"summary": "Latest smoothed physiological/Droid snapshot, or default when idle."
+		"summary": "Latest smoothed physiological or Droid snapshot, or default when idle."
 	},
 	{
 		"title": "EnsureInitialised()",
@@ -244,13 +286,25 @@ window.DOCS_INDEX = [
 		"title": "ClearSessionState() / Shutdown()",
 		"page": "Host, Config & Visuals · SensoryFeedbackController",
 		"href": "./host-config.html#sensory-feedback-controller",
-		"summary": "Resets tracked state, relay timestamps, loops, and overlays on world unload; Shutdown() disposes clips, textures, SensoryAudioBundle, and the host."
+		"summary": "Resets tracked state, relay timestamps, loops, and visual baselines on world unload; Shutdown() clears SnapshotPostProcessor and disposes clips, textures, SensoryAudioBundle, and the host."
 	},
 	{
-		"title": "SensoryVisualOverlay & SensoryCameraEffects",
+		"title": "SensoryVisualOverlay & SensoryOverlayTextures",
 		"page": "Host, Config & Visuals",
 		"href": "./host-config.html#sensory-visual-overlay",
-		"summary": "5-channel scene-space visual renderer combining ScreenSpaceOverlay canvas artefacts (SensoryOverlayTextures) with SensoryCameraEffects (CameraVignette, CameraColorControl, RestoreOverrides, ClearBaselines)."
+		"summary": "5-channel scene-space visual renderer managing ScreenSpaceOverlay ISO grain, 3 Droid H-sync tear bands, and 8 pooled CMOS/phosphene flashes (gating CMOS hits on SuppressHudStatic)."
+	},
+	{
+		"title": "SensoryCameraEffects & CameraVignetteAccessor",
+		"page": "Host, Config & Visuals",
+		"href": "./host-config.html#sensory-camera-effects",
+		"summary": "LateUpdate CameraColorControl and CameraVignette post-processing (compiled zero-allocation accessors), standing first-person motion gated by CanApplyCameraMotion(), RestoreOverrides(), and ClearBaselines()."
+	},
+	{
+		"title": "CanApplyCameraMotion() / RestoreOverrides() / ClearBaselines()",
+		"page": "Host, Config & Visuals · SensoryCameraEffects",
+		"href": "./host-config.html#sensory-camera-effects",
+		"summary": "Gates camera rotation offsets to standing first-person, restores vanilla CameraColorControl and CameraVignette baselines on pause/disable/suppression/yield/teardown, and drops baselines on world unload."
 	},
 	{
 		"title": "EcgWaveformGraphic & WaveformMode",
@@ -292,12 +346,12 @@ window.DOCS_INDEX = [
 		"title": "Embedded audio assets",
 		"page": "Overview",
 		"href": "./index.html#audio-bundle",
-		"summary": "Optional embedded .wav clips (PCM or IMA-ADPCM) under Assets/Build/Audio/ loaded via SensoryAudioBundle and PrefabKit.EmbeddedAssetPack."
+		"summary": "Optional embedded .wav clips (PCM or IMA-ADPCM) under Assets/Build/Audio/ decoded on demand via SensoryAudioBundle and PrefabKit.EmbeddedAssetPack."
 	},
 	{
 		"title": "Design invariants",
 		"page": "Overview",
 		"href": "./index.html#invariants",
-		"summary": "Load-order-independent yielding, headless safety, camera baseline restoration, and per-mod network isolation."
+		"summary": "ModKit.AssemblyProbe yielding, IsInitialised guards, headless safety, camera baseline restoration, monotonic Stopwatch rate limiting, and 4-voice pooled 3D audio."
 	}
 ];

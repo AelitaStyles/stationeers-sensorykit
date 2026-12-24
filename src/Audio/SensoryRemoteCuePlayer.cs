@@ -19,40 +19,55 @@ namespace Stationeers.SensoryKit;
 internal sealed class SensoryRemoteCuePlayer {
 	private const float RemoteMaxAudibleRange = 18f;
 	private const float RemoteMaxAudibleRangeSq = RemoteMaxAudibleRange * RemoteMaxAudibleRange;
+	private const int VoicePoolSize = 4;
 
-	private GameObject _remote3DHost;
-	private AudioSource _remote3DSource;
+	private GameObject[] _voiceHosts;
+	private AudioSource[] _voices;
+	private int _nextVoiceCursor;
 
-	/// <summary>Underlying 3D <see cref="AudioSource"/> used for remote cues.</summary>
-	public AudioSource Source => _remote3DSource;
+	/// <summary>Pooled 3D <see cref="AudioSource"/> voices used for simultaneous remote cues.</summary>
+	public AudioSource[] Sources => _voices;
 
 	/// <summary>
-	/// Creates the child 3D remote audio host under <paramref name="parent"/>.
+	/// Creates the pooled child 3D remote audio hosts under <paramref name="parent"/>.
 	/// </summary>
 	public void Initialise(Transform parent) {
-		if (_remote3DHost != null) return;
-		_remote3DHost = new GameObject("SensoryKit_SensoryRemote3DAudio");
-		_remote3DHost.transform.SetParent(parent, worldPositionStays: false);
-		_remote3DSource = _remote3DHost.AddComponent<AudioSource>();
-		_remote3DSource.playOnAwake = false;
-		_remote3DSource.loop = false;
-		_remote3DSource.spatialBlend = 1f;
-		_remote3DSource.minDistance = 1.2f;
-		_remote3DSource.maxDistance = RemoteMaxAudibleRange;
-		_remote3DSource.rolloffMode = AudioRolloffMode.Logarithmic;
+		if (GameManager.IsBatchMode || parent == null || _voices != null) return;
+		_voiceHosts = new GameObject[VoicePoolSize];
+		_voices = new AudioSource[VoicePoolSize];
+		for (int i = 0; i < VoicePoolSize; i++) {
+			GameObject host = new($"SensoryKit_SensoryRemote3DAudio_{i}");
+			host.transform.SetParent(parent, worldPositionStays: false);
+			AudioSource src = host.AddComponent<AudioSource>();
+			src.playOnAwake = false;
+			src.loop = false;
+			src.spatialBlend = 1f;
+			src.minDistance = 1.2f;
+			src.maxDistance = RemoteMaxAudibleRange;
+			src.rolloffMode = AudioRolloffMode.Logarithmic;
+			_voiceHosts[i] = host;
+			_voices[i] = src;
+		}
+		_nextVoiceCursor = 0;
 	}
 
 	/// <summary>
-	/// Stops active 3D remote playback on session reset.
+	/// Stops all active 3D remote playback voices on session reset.
 	/// </summary>
-	public void Stop() => SensoryAudioResources.StopIfPlaying(_remote3DSource);
+	public void Stop() {
+		if (_voices == null) return;
+		for (int i = 0; i < _voices.Length; i++) {
+			SensoryAudioResources.StopIfPlaying(_voices[i]);
+		}
+	}
 
 	/// <summary>
 	/// Clears references when the parent audio host is destroyed.
 	/// </summary>
 	public void ClearReferences() {
-		_remote3DHost = null;
-		_remote3DSource = null;
+		_voiceHosts = null;
+		_voices = null;
+		_nextVoiceCursor = 0;
 	}
 
 	/// <summary>
@@ -102,7 +117,7 @@ internal sealed class SensoryRemoteCuePlayer {
 	private bool CanAttemptRemoteCue(Human sourceHuman, out Human localHuman, out float masterVol) {
 		localHuman = null;
 		masterVol = 0f;
-		if (GameManager.IsBatchMode || _remote3DSource == null || !sourceHuman.IsAlive() || WorldManager.IsGamePaused) {
+		if (GameManager.IsBatchMode || _voices == null || !sourceHuman.IsAlive() || WorldManager.IsGamePaused) {
 			return false;
 		}
 		masterVol = SensoryConfig.EffectiveSensoryAudioVolume;
@@ -119,6 +134,23 @@ internal sealed class SensoryRemoteCuePlayer {
 		CameraController.Instance != null
 			? CameraController.Instance.MainCameraPosition
 			: localHuman.Position + Vector3.up * 1.5f;
+
+	/// <summary>
+	/// Acquires an idle 3D voice from the pool, or steals the oldest round-robin voice if all are busy.
+	/// </summary>
+	private int AcquireVoiceIndex() {
+		for (int i = 0; i < _voices.Length; i++) {
+			int idx = (_nextVoiceCursor + i) % _voices.Length;
+			AudioSource candidate = _voices[idx];
+			if (candidate != null && !candidate.isPlaying) {
+				_nextVoiceCursor = (idx + 1) % _voices.Length;
+				return idx;
+			}
+		}
+		int stolen = _nextVoiceCursor;
+		_nextVoiceCursor = (_nextVoiceCursor + 1) % _voices.Length;
+		return stolen;
+	}
 
 	/// <summary>
 	/// Routes and plays the resolved remote clip (or vanilla Droid electrical failure sound) in 3D space.
@@ -141,15 +173,33 @@ internal sealed class SensoryRemoteCuePlayer {
 		AudioClip clip = resources.ResolveRemoteClip(sourceHuman.Gender == Gender.Female, cueKind, variant);
 		if (clip == null) return;
 
-		AudioMixerGroup targetMixer = useOccludedMixer
-			? (resources.OccludedGroup ?? resources.ExternalGroup ?? resources.SfxGroup)
-			: (resources.ExternalGroup ?? resources.SfxGroup);
-		if (targetMixer != null && _remote3DSource.outputAudioMixerGroup != targetMixer) {
-			_remote3DSource.outputAudioMixerGroup = targetMixer;
+		int voiceIdx = AcquireVoiceIndex();
+		GameObject host = _voiceHosts[voiceIdx];
+		AudioSource voice = _voices[voiceIdx];
+		if (host == null || voice == null) return;
+
+		AudioMixerGroup targetMixer = ResolveTargetMixer(resources, useOccludedMixer);
+		if (targetMixer != null && voice.outputAudioMixerGroup != targetMixer) {
+			voice.outputAudioMixerGroup = targetMixer;
 		}
 
-		_remote3DHost.transform.position = sourcePos;
-		_remote3DSource.pitch = Mathf.Clamp(pitch, 0.5f, 1.6f);
-		_remote3DSource.PlayOneShot(clip, finalGain);
+		if (voice.isPlaying) {
+			voice.Stop();
+		}
+		host.transform.position = sourcePos;
+		voice.clip = clip;
+		voice.pitch = Mathf.Clamp(pitch, 0.5f, 1.6f);
+		voice.volume = Mathf.Clamp01(finalGain);
+		voice.Play();
+	}
+
+	/// <summary>
+	/// Selects the occluded, external, or SFX mixer group for a remote spatial cue.
+	/// </summary>
+	private static AudioMixerGroup ResolveTargetMixer(SensoryAudioResources resources, bool useOccludedMixer) {
+		if (useOccludedMixer && resources.OccludedGroup != null) {
+			return resources.OccludedGroup;
+		}
+		return resources.ExternalGroup != null ? resources.ExternalGroup : resources.SfxGroup;
 	}
 }

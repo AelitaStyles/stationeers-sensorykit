@@ -58,6 +58,7 @@ internal sealed partial class SensoryAudioController {
 
 	/// <summary>Plays S1/S2 heartbeat thumps synced to the cardiac model when severity exceeds threshold.</summary>
 	private void TickHeartbeatAudio(in SensorySnapshot snap, float masterVol) {
+		if (snap.SuppressHeartbeat) return;
 		float torporPulse = snap.IsZrilian ? Mathf.InverseLerp(0.55f, 1.0f, snap.Hypothermia) * 0.55f : 0f;
 		float hbSeverity = Mathf.Max(
 			Mathf.Max(snap.Trauma, torporPulse),
@@ -94,7 +95,7 @@ internal sealed partial class SensoryAudioController {
 
 	/// <summary>Preempts the active breath clip with a short winded exhale when struck while conscious in air.</summary>
 	private void TryPlayWindedExhale(Human human, in SensorySnapshot snap, float masterVol) {
-		if (human == null || snap.IsUnconscious || !SensoryAudioAcoustics.HasBreathableMedium(human) || human.BreathingState == BreathingState.NoAir) {
+		if (snap.SuppressVocalDistress || human == null || snap.IsUnconscious || !SensoryAudioAcoustics.HasBreathableMedium(human) || human.BreathingState == BreathingState.NoAir) {
 			return;
 		}
 		StopActiveBreathClip(human);
@@ -137,7 +138,7 @@ internal sealed partial class SensoryAudioController {
 
 	/// <summary>Queues dehydration cough and cold-shiver vocal reflexes and fires them once the airway is free.</summary>
 	private void TickOrganicVocalReflexes(Human human, in SensorySnapshot snap, float dt) {
-		if (!SensoryAudioAcoustics.CanUseVocalTractForReflex(human)) {
+		if (snap.SuppressVocalDistress || !SensoryAudioAcoustics.CanUseVocalTractForReflex(human)) {
 			ClearPendingVocalReflexes();
 			return;
 		}

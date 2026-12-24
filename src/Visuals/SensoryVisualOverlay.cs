@@ -238,6 +238,10 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 	/// Updates the full-screen CMOS ISO grain alpha, thermal tint, and UV scroll offset.
 	/// </summary>
 	private void UpdateIsoGrain(in SensorySnapshot snap, float clampedDt, float intensity) {
+		if (snap.SuppressHudStatic) {
+			_grainImage.color = new Color(1f, 1f, 1f, 0f);
+			return;
+		}
 		float grainDrive = ComputeIsoGrainDrive(in snap);
 		float grainAlpha = Mathf.Clamp01(grainDrive * 0.16f * intensity);
 		Color coolCmos = new(0.90f, 0.95f, 1.00f, grainAlpha);
@@ -269,7 +273,7 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 	/// Triggers and decays Droid horizontal-sync tear bands when flashes are enabled.
 	/// </summary>
 	private void UpdateSyncGlitchBands(in SensorySnapshot snap, float clampedDt, float intensity) {
-		if (!SensoryConfig.EffectiveSensoryRadiationFlashes) {
+		if (snap.SuppressHudStatic || !SensoryConfig.EffectiveSensoryRadiationFlashes) {
 			_tearTimer = 0f;
 			SetSyncBandsAlpha(0f);
 			return;
@@ -501,19 +505,30 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 	private void TickRadiationFlashes(in SensorySnapshot snap, float dt, float intensity) {
 		if (_flashes == null) return;
 
-		bool allowFlashes = SensoryConfig.EffectiveSensoryRadiationFlashes && snap.Radiation > 0.08f;
-		if (allowFlashes) {
-			_flashSpawnTimer -= dt;
-			if (_flashSpawnTimer <= 0f) {
-				bool opticCmos = snap.HasPoweredOptics || snap.IsRobot;
-				float rate = opticCmos
-					? Mathf.Lerp(1.2f, 15f, snap.Radiation * snap.Radiation)
-					: Mathf.Lerp(0.18f, 1.4f, snap.Radiation);
-				_flashSpawnTimer = Mathf.Max(0.045f, (1f / rate) * Random.Range(0.5f, 1.6f));
-				SpawnFlash(opticCmos, snap.Radiation, intensity);
-			}
+		bool opticCmos = snap.HasPoweredOptics || snap.IsRobot;
+		if (ShouldSpawnRadiationFlash(in snap, opticCmos)) {
+			StepRadiationFlashSpawn(in snap, opticCmos, dt, intensity);
 		}
+		FadeActiveFlashes(dt);
+	}
 
+	private static bool ShouldSpawnRadiationFlash(in SensorySnapshot snap, bool opticCmos) =>
+		SensoryConfig.EffectiveSensoryRadiationFlashes
+		&& snap.Radiation > 0.08f
+		&& !(opticCmos && snap.SuppressHudStatic);
+
+	private void StepRadiationFlashSpawn(in SensorySnapshot snap, bool opticCmos, float dt, float intensity) {
+		_flashSpawnTimer -= dt;
+		if (_flashSpawnTimer > 0f) return;
+
+		float rate = opticCmos
+			? Mathf.Lerp(1.2f, 15f, snap.Radiation * snap.Radiation)
+			: Mathf.Lerp(0.18f, 1.4f, snap.Radiation);
+		_flashSpawnTimer = Mathf.Max(0.045f, (1f / rate) * Random.Range(0.5f, 1.6f));
+		SpawnFlash(opticCmos, snap.Radiation, intensity);
+	}
+
+	private void FadeActiveFlashes(float dt) {
 		for (int i = 0; i < _flashes.Length; i++) {
 			ref FlashParticle p = ref _flashes[i];
 			if (p.Timer <= 0f) continue;

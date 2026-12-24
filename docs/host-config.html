@@ -32,6 +32,7 @@
 				<li><a href="#sensory-config"><code>SensoryPreset</code> &amp; <code>SensoryConfig</code></a></li>
 				<li><a href="#sensory-feedback-controller"><code>SensoryFeedbackController</code></a></li>
 				<li><a href="#sensory-visual-overlay"><code>SensoryVisualOverlay</code></a></li>
+				<li><a href="#sensory-camera-effects"><code>SensoryCameraEffects</code></a></li>
 				<li><a href="#ecg-waveform-graphic"><code>EcgWaveformGraphic</code></a></li>
 			</ul>
 		</aside>
@@ -41,7 +42,7 @@
 				<h1>Host, Config &amp; Visuals</h1>
 				<p class="lead">
 					Entry-point wiring, companion yielding, <code>[Sensory]</code> BepInEx configuration, runtime host,
-					scene-space visual overlays, and ECG oscilloscope.
+					scene-space visual overlays, camera post-processing, and ECG oscilloscope.
 				</p>
 			</section>
 
@@ -50,7 +51,9 @@
 				<p class="decl">public static class SensoryHost &middot; Stationeers.SensoryKit &middot; src/Core/SensoryHost.cs</p>
 				<p>
 					Wires config binding, LaunchPadBooster message registration, <code>ModLifecycle</code> world-clear
-					and shutdown hooks, companion yielding, and <code>SensoryFeedbackController</code>.
+					and shutdown hooks, <code>ModKit.AssemblyProbe</code> companion yielding, and
+					<code>SensoryFeedbackController</code>. Because the kit compiles directly into each mod's assembly,
+					every mod owns an isolated copy of this static state.
 				</p>
 				<div tabindex="0" role="region" aria-labelledby="tbl-sensoryhost" class="table-wrapper">
 					<table>
@@ -66,12 +69,27 @@
 							<tr>
 								<td data-label="Member"><code>Initialise(ManualLogSource log, ConfigFile config, ModLifecycle lifecycle, Mod mod, Func&lt;bool&gt; shouldYield = null)</code></td>
 								<td data-label="Returns"><code>void</code></td>
-								<td data-label="Behaviour">Binds <code>SensoryConfig</code>, registers <code>SensoryAudioMessage</code> on <code>mod.Networking</code>, hooks <code>OnClearWorld</code> and <code>OnShutdown</code> on <code>lifecycle</code>, subscribes to <code>AppDomain.AssemblyLoad</code> when <code>shouldYield</code> is non-null, and spawns <code>SensoryFeedbackController</code>.</td>
+								<td data-label="Behaviour">Marks <code>IsInitialised</code> true, creates a <code>ModKit.AssemblyProbe</code> when <code>shouldYield</code> is non-null, runs <code>RefreshYieldIfNeeded()</code>, binds <code>SensoryConfig</code>, registers <code>SensoryAudioMessage</code> on <code>mod.Networking</code>, hooks <code>OnClearWorld</code> and <code>OnShutdown</code> on <code>lifecycle</code>, and spawns <code>SensoryFeedbackController</code>.</td>
 							</tr>
 							<tr>
-								<td data-label="Member"><code>internal bool IsYielded</code></td>
+								<td data-label="Member"><code>internal static bool IsInitialised</code></td>
 								<td data-label="Returns"><code>bool</code></td>
-								<td data-label="Behaviour">Volatile flag set when a companion mod owns sensory audio and visuals, keeping this copy idle.</td>
+								<td data-label="Behaviour">Volatile flag that is <code>true</code> after <code>Initialise</code> and before <code>Shutdown</code>, preventing unused copies of the kit compiled into non-sensory mods from running Harmony patches or handling network messages.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>internal static bool IsYielded</code></td>
+								<td data-label="Returns"><code>bool</code></td>
+								<td data-label="Behaviour">Volatile flag set when a companion mod owns sensory audio and visuals, keeping this copy idle. Safe to read from any thread.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>internal static bool RefreshYieldIfNeeded()</code></td>
+								<td data-label="Returns"><code>bool</code></td>
+								<td data-label="Behaviour">Re-evaluates <code>shouldYield</code> via <code>ModKit.AssemblyProbe.ShouldProbe()</code> only when a new non-dynamic assembly has loaded since the previous check. Zero-allocation on the fast path; latches <code>true</code> and disposes the probe for the rest of the session once yielded.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>internal static string OwnerName</code> / <code>Log</code></td>
+								<td data-label="Returns"><code>string</code> / <code>ManualLogSource</code></td>
+								<td data-label="Behaviour">Assembly name of the consuming mod (used to disambiguate Unity host objects as <code>&lt;OwnerName&gt;_SensoryHost</code>) and its BepInEx log source.</td>
 							</tr>
 						</tbody>
 					</table>
@@ -100,12 +118,12 @@
 							<tr>
 								<td data-label="Member"><code>ActiveSensoryPreset</code>, <code>SensoryAudioVolume</code>, <code>SensoryVisualIntensity</code></td>
 								<td data-label="Type"><code>ConfigEntry&lt;T&gt;</code></td>
-								<td data-label="Behaviour"><code>[Sensory]</code> preset (default <code>Standard</code>) and volume/intensity sliders (default <code>0.85f</code>, range 0 to 1).</td>
+								<td data-label="Behaviour"><code>[Sensory]</code> entries <code>SensoryPreset</code> (default <code>Standard</code>), <code>AudioVolume</code>, and <code>VisualIntensity</code> (default <code>0.85f</code>, range 0 to 1).</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>CustomSensoryAudio</code>, <code>CustomSensoryVisuals</code>, <code>CustomSensoryTinnitus</code>, <code>CustomSensoryMotionEffects</code>, <code>CustomSensoryRadiationFlashes</code></td>
 								<td data-label="Type"><code>ConfigEntry&lt;bool&gt;</code></td>
-								<td data-label="Behaviour">Per-channel toggles under <code>[Sensory.Custom]</code> active when <code>ActiveSensoryPreset == SensoryPreset.Custom</code> (tinnitus defaults to <code>false</code>; others default to <code>true</code>).</td>
+								<td data-label="Behaviour">Per-channel toggles under <code>[Sensory.Custom]</code> (<code>EnableAudio</code>, <code>EnableVisuals</code>, <code>EnableTinnitus</code>, <code>EnableMotionEffects</code>, <code>EnableRadiationFlashes</code>) active when <code>ActiveSensoryPreset == SensoryPreset.Custom</code> (tinnitus defaults to <code>false</code>; others default to <code>true</code>).</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>EffectiveSensoryAudio</code>, <code>EffectiveSensoryVisuals</code>, <code>EffectiveSensoryTinnitus</code>, <code>EffectiveSensoryMotionEffects</code>, <code>EffectiveSensoryRadiationFlashes</code>, <code>EffectiveSensoryAudioVolume</code>, <code>EffectiveSensoryVisualIntensity</code></td>
@@ -139,8 +157,8 @@
 					<code>[DefaultExecutionOrder(250)]</code> persistent host via
 					<code>ModKit.SingletonHost&lt;SensoryFeedbackController&gt;</code> (<code>&lt;OwnerName&gt;_SensoryHost</code>).
 					Drives <code>SensoryStateTracker</code>, <code>SensoryAudioController</code>, and lazy
-					<code>SensoryVisualOverlay</code> while honouring headless mode, pause, yielding, and world
-					teardown.
+					<code>SensoryVisualOverlay</code> while honouring headless mode, pause, tutorial mode, yielding, and
+					world teardown. When yielded mid-session, tears down active loops and overlays once.
 				</p>
 				<div tabindex="0" role="region" aria-labelledby="tbl-feedback-controller" class="table-wrapper">
 					<table>
@@ -154,9 +172,14 @@
 						</thead>
 						<tbody>
 							<tr>
+								<td data-label="Member"><code>SnapshotPostProcessor</code></td>
+								<td data-label="Returns"><code>SnapshotPostProcessorDelegate</code></td>
+								<td data-label="Behaviour">Optional <code>delegate void SnapshotPostProcessorDelegate(Human human, ref SensorySnapshot snapshot)</code> invoked after sampling each frame so a host mod (such as Mayday Medical) can project extra vitals or accessibility suppression flags onto <code>SensorySnapshot</code>. Cleared on <code>Shutdown()</code>.</td>
+							</tr>
+							<tr>
 								<td data-label="Member"><code>CurrentSnapshot</code></td>
 								<td data-label="Returns"><code>SensorySnapshot</code></td>
-								<td data-label="Behaviour">Latest smoothed physiological/Droid snapshot, or <code>default</code> when idle.</td>
+								<td data-label="Behaviour">Latest smoothed physiological or Droid snapshot, or <code>default</code> when idle.</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>EnsureInitialised()</code></td>
@@ -166,12 +189,12 @@
 							<tr>
 								<td data-label="Member"><code>NotifySuitVoiceAlertPlaying()</code></td>
 								<td data-label="Returns"><code>void</code></td>
-								<td data-label="Behaviour">Plays a 0.85 s comms crackle if a suit voice alert fires during a solar storm, elevated radiation, or critically low battery.</td>
+								<td data-label="Behaviour">Plays a 0.85 s comms crackle if a suit voice alert fires during a solar storm (&gt; 0.15), elevated radiation (&gt; 0.35), or critically low battery (&lt; 0.15). No-ops when headless, yielded, or audio is disabled.</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>NotifyCommsTransmission(bool isLocal)</code></td>
 								<td data-label="Returns"><code>void</code></td>
-								<td data-label="Behaviour">Plays the VHF two-tone beep for remote chat or the Quindar PTT release pip for outgoing local chat.</td>
+								<td data-label="Behaviour">Plays the VHF two-tone beep for remote chat or the Quindar PTT release pip for outgoing local chat, scaling gain for enclosed rigs (Droid, closed EVA helmet, or powered <code>SensorLenses</code>).</td>
 							</tr>
 							<tr>
 								<td data-label="Member"><code>NotifySuitColdBoot(bool isRobot)</code></td>
@@ -186,7 +209,7 @@
 							<tr>
 								<td data-label="Member"><code>ClearSessionState()</code> / <code>Shutdown()</code></td>
 								<td data-label="Returns"><code>void</code></td>
-								<td data-label="Behaviour">Resets tracked state, relay timestamps, loops, and overlays on world unload; <code>Shutdown()</code> disposes clips, textures, <code>SensoryAudioBundle</code>, and the host.</td>
+								<td data-label="Behaviour"><code>ClearSessionState()</code> clears <code>SensoryAudioMessage</code> relay rate-limit state and resets tracked state, loops, and visual baselines on world unload; <code>Shutdown()</code> clears <code>SnapshotPostProcessor</code> and relay state, disposes clips, textures, <code>SensoryAudioBundle</code>, and the host.</td>
 							</tr>
 						</tbody>
 					</table>
@@ -194,19 +217,124 @@
 			</section>
 
 			<section aria-labelledby="sensory-visual-overlay">
-				<h2 id="sensory-visual-overlay"><code>SensoryVisualOverlay</code> &amp; <code>SensoryCameraEffects</code></h2>
-				<p class="decl">internal sealed class SensoryVisualOverlay : IDisposable / SensoryCameraEffects &middot; Stationeers.SensoryKit &middot; src/Core/SensoryVisualOverlay.cs, SensoryVisualOverlay.Camera.cs</p>
+				<h2 id="sensory-visual-overlay"><code>SensoryVisualOverlay</code> &amp; <code>SensoryOverlayTextures</code></h2>
+				<p class="decl">internal sealed class SensoryVisualOverlay : IDisposable / internal static class SensoryOverlayTextures &middot; Stationeers.SensoryKit &middot; src/Visuals/SensoryVisualOverlay.cs</p>
 				<p>
-					5-channel scene-space visual renderer. Combines a <code>ScreenSpaceOverlay</code> canvas
-					(<code>sortingOrder = -50</code>) for ISO grain, staggered H-sync tear bands, and Bayer CMOS
-					hot-pixels or cosmic-ray phosphenes (procedural textures via <code>SensoryOverlayTextures</code>)
-					with <code>SensoryCameraEffects</code>, which drives <code>CameraVignette</code> (intensity, blur,
-					chromatic aberration), <code>CameraColorControl</code> (saturation, brightness, contrast), and
-					standing first-person flinch, shiver, and sway gated by <code>CanApplyCameraMotion()</code>.
-					Captures vanilla camera baselines once per world, restores them via
-					<code>SensoryCameraEffects.RestoreOverrides()</code> on pause, disable, yield, or teardown, and
-					drops them via <code>ClearBaselines()</code> on world unload.
+					5-channel scene-space visual renderer separating discrete sensor/vitreous canvas hits from camera
+					post-processing (delegated to <code>SensoryCameraEffects</code>):
 				</p>
+				<ul>
+					<li><strong>Channel 1 (Retinal perfusion / tunnel):</strong> <code>CameraVignette.intensity</code>.</li>
+					<li><strong>Channel 2 (Cone starvation / colour washout):</strong> <code>CameraColorControl.Saturation</code>.</li>
+					<li><strong>Channel 3 (Photophobia glare vs metabolic dimming):</strong> <code>Brightness</code> and <code>Contrast</code>.</li>
+					<li><strong>Channel 4 (Corneal focus &amp; optical dispersion):</strong> <code>blur</code> and <code>chromaticAberration</code>.</li>
+					<li><strong>Channel 5 (Discrete sensor / vitreous hits):</strong> Non-raycasted <code>ScreenSpaceOverlay</code> canvas (<code>sortingOrder = -50</code>) rendering tileable 256&times;256 ISO grain, 3 pooled staggered Droid H-sync tear bands, and an 8-slot pool for Bayer CMOS hot-pixels/readout streaks or cosmic-ray retinal phosphenes.</li>
+				</ul>
+				<p>
+					Setting <code>SensorySnapshot.SuppressHudStatic</code> hides ISO grain, Droid H-sync tear bands, and
+					optic/Droid CMOS radiation flashes while still allowing naked-eye cosmic-ray retinal phosphenes when
+					<code>EffectiveSensoryRadiationFlashes</code> is enabled.
+				</p>
+				<div tabindex="0" role="region" aria-labelledby="tbl-visual-overlay" class="table-wrapper">
+					<table>
+						<caption id="tbl-visual-overlay">SensoryVisualOverlay and SensoryOverlayTextures members</caption>
+						<thead>
+							<tr>
+								<th scope="col">Member</th>
+								<th scope="col">Returns</th>
+								<th scope="col">Behaviour</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td data-label="Member"><code>Initialise(Transform parent)</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Lazily builds the <code>ScreenSpaceOverlay</code> canvas (<code>sortingOrder = -50</code>), ISO grain layer, 3 H-sync bands, and 8 flash particles on non-headless builds.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>Tick(in SensorySnapshot snap, float dt)</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Advances concussion/Droid-fault shock pulses, periodic dry-eye and open-helmet cold-air lacrimation waves, ISO grain, Droid H-sync tears, radiation flashes (gating CMOS flashes on <code>SuppressHudStatic</code>), and flinch/shiver motion timers.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>ApplyCameraLateUpdate(in SensorySnapshot snap)</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Packages transient timers into <code>SensoryCameraEffects.TransientState</code> and invokes <code>SensoryCameraEffects.ApplyLateUpdate(...)</code>.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>ClearVisuals()</code> / <code>ClearSessionState()</code> / <code>Dispose()</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour"><code>ClearVisuals()</code> restores camera overrides, zeroes canvas alpha, and resets transient timers; <code>ClearSessionState()</code> also resets periodic cooldowns and drops captured camera baselines; <code>Dispose()</code> destroys the canvas and generated textures.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>SensoryOverlayTextures.CreateIsoGrainTexture(int size)</code> / <code>CreateSolidWhiteTexture()</code></td>
+								<td data-label="Returns"><code>Texture2D</code></td>
+								<td data-label="Behaviour">Generates the tileable point-filtered monochrome ISO sensor grain texture and 1&times;1 solid white sprite texture used for streaks and phosphenes.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<section aria-labelledby="sensory-camera-effects">
+				<h2 id="sensory-camera-effects"><code>SensoryCameraEffects</code> &amp; <code>CameraVignetteAccessor</code></h2>
+				<p class="decl">internal sealed class SensoryCameraEffects / internal static class CameraVignetteAccessor &middot; Stationeers.SensoryKit &middot; src/Visuals/SensoryCameraEffects.cs</p>
+				<p>
+					Applies camera post-processing overrides and standing first-person motion in <code>LateUpdate</code>.
+					Composes monotonically over vanilla's stun curve, avoids stacking extra exposure onto vanilla
+					<code>CameraController.AlreadyLavaCam</code>, captures vanilla <code>Contrast</code> and
+					<code>chromaticAberration</code> baselines once per world, and restores them cleanly on pause,
+					disable, vignette suppression, yield, or teardown.
+				</p>
+				<div tabindex="0" role="region" aria-labelledby="tbl-camera-effects" class="table-wrapper">
+					<table>
+						<caption id="tbl-camera-effects">SensoryCameraEffects and CameraVignetteAccessor members</caption>
+						<thead>
+							<tr>
+								<th scope="col">Member</th>
+								<th scope="col">Returns</th>
+								<th scope="col">Behaviour</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<td data-label="Member"><code>ShouldSuppressVisuals(in SensorySnapshot snap, float intensity)</code></td>
+								<td data-label="Returns"><code>bool</code></td>
+								<td data-label="Behaviour">Returns <code>true</code> when the snapshot is invalid, intensity is &le; 0.001, the game is paused, the player is dead, or <code>CameraController.CinematicMode</code> is active.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>ApplyLateUpdate(in SensorySnapshot snap, in TransientState state)</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour">Drives <code>CameraColorControl</code> (<code>Saturation</code>, <code>Brightness</code>, <code>Contrast</code>) and <code>CameraVignette</code> (<code>intensity</code>, <code>blur</code>, <code>chromaticAberration</code>) unless <code>snap.SuppressVignette</code> is set (in which case baselines are restored), plus standing first-person flinch, shiver, dizziness sway, or Droid OIS recoil unless <code>snap.SuppressCameraMotion</code> is set.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>CanApplyCameraMotion()</code></td>
+								<td data-label="Returns"><code>bool</code></td>
+								<td data-label="Behaviour">Returns <code>true</code> only in standing first-person mode (not third-person, not cinematic, cursor hidden, alive parent not seated in a <code>ParentSlot</code>).</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>SoftUnion(float a, float b)</code></td>
+								<td data-label="Returns"><code>float</code></td>
+								<td data-label="Behaviour">Combines two normalised [0, 1] contributions smoothly via <code>1 - (1 - a)(1 - b)</code>.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>RestoreOverrides()</code> / <code>ClearBaselines()</code></td>
+								<td data-label="Returns"><code>void</code></td>
+								<td data-label="Behaviour"><code>RestoreOverrides()</code> restores <code>CameraColorControl</code> and <code>CameraVignette</code> to vanilla stun/baseline targets; <code>ClearBaselines()</code> forgets captured world baselines on unload so the next world captures fresh values.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>SensoryCameraEffects.TransientState</code></td>
+								<td data-label="Returns"><code>struct</code></td>
+								<td data-label="Behaviour">Carries <code>FlinchPitch</code>, <code>FlinchRoll</code>, <code>ConcussionPulse</code>, <code>DroidFaultPulse</code>, <code>DryEyeWavePhase</code>, <code>ColdTearWavePhase</code>, and <code>ShiverBurstTimer</code> from <code>SensoryVisualOverlay</code> into <code>LateUpdate</code>.</td>
+							</tr>
+							<tr>
+								<td data-label="Member"><code>CameraVignetteAccessor</code></td>
+								<td data-label="Returns"><code>static class</code></td>
+								<td data-label="Behaviour">Zero-allocation compiled expression-tree accessors (<code>TryGet</code>, <code>SetIntensity</code>, <code>SetBlur</code>, <code>SetChroma</code>, <code>TryGetChroma</code>) for <code>CameraController.CameraVignette</code>.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
 			</section>
 
 			<section aria-labelledby="ecg-waveform-graphic">

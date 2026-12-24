@@ -24,7 +24,9 @@ internal static class SensoryNetwork {
 	/// Clients send to the host, which validates and relays it.
 	/// </summary>
 	public static void SendAudio(long entityId, SensoryCueKind cueKind, byte variant, float pitch, float volume) {
-		if (SensoryHost.IsYielded || entityId <= 0 || cueKind == SensoryCueKind.None) return;
+		if (!SensoryHost.IsInitialised || SensoryHost.RefreshYieldIfNeeded() || entityId <= 0 || cueKind == SensoryCueKind.None) {
+			return;
+		}
 		if (!NetworkManager.IsClient && !NetworkManager.IsServer) return;
 
 		SensoryAudioMessage msg = new() {

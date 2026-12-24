@@ -125,7 +125,7 @@ internal static class PlayerStormAndBpmHelper {
 
 	/// <summary>Populates air-tank warning and local HUD <see cref="StatusUpdates"/> warning/critical flags.</summary>
 	private static void PopulateStatusInputs(Human human, ISuit suit, ref OrganicBpmInputs inputs) {
-		inputs.AirTankLow = IsAirTankLow(suit?.AirTank);
+		inputs.AirTankLow = IsAirTankLow(suit != null ? suit.AirTank : null);
 
 		StatusUpdates su = ReferenceEquals(human, InventoryManager.ParentHuman) ? StatusUpdates.Instance : null;
 		if (su == null) return;
@@ -146,7 +146,9 @@ internal static class PlayerStormAndBpmHelper {
 
 	/// <summary>Reads effective ambient or suit temperature in Celsius, defaulting to 20 °C in vacuum.</summary>
 	private static float ReadEnvironmentTemperatureC(Human human, ISuit suit) {
-		Atmosphere envAtmos = human.BreathingAtmosphere ?? suit?.InternalAtmosphere ?? human.WorldAtmosphere;
+		Atmosphere envAtmos = human.BreathingAtmosphere
+			?? (suit != null ? suit.InternalAtmosphere : null)
+			?? human.WorldAtmosphere;
 		if (envAtmos == null || envAtmos.PressureGassesAndLiquids.ToFloat() <= 0.5f) {
 			return 20f;
 		}

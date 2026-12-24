@@ -1,12 +1,16 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using System;
+using System.Linq.Expressions;
 using System.Reflection;
 using Assets.Scripts;
 using Assets.Scripts.Inventory;
 using Assets.Scripts.Objects.Entities;
 using HarmonyLib;
+using Stationeers.ModKit;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace Stationeers.SensoryKit;
 
@@ -59,12 +63,6 @@ internal sealed class SensoryCameraEffects {
 		public float Brightness { get; set; }
 	}
 
-	private static readonly FieldInfo CameraVignetteField = AccessTools.Field(typeof(CameraController), "CameraVignette");
-	private static FieldInfo _vignetteIntensityField;
-	private static FieldInfo _vignetteBlurField;
-	private static FieldInfo _vignetteChromaField;
-	private static bool _vignetteFieldsResolved;
-
 	private bool _cameraOverridesApplied;
 	private bool _hasCapturedColorBaseline;
 	private float _vanillaContrast = 1f;
@@ -107,9 +105,15 @@ internal sealed class SensoryCameraEffects {
 		if (cam == null) return;
 
 		VanillaStunTargets stun = ComputeVanillaStunTargets(snap.StunRatio * 100f);
-		ApplyColorControl(cam, in snap, in stun, intensity);
-		ApplyVignetteAndOptics(cam, in snap, in state, in stun, intensity);
-		ApplyFirstPersonMotion(cam, in snap, in state, intensity);
+		if (!snap.SuppressVignette) {
+			ApplyColorControl(cam, in snap, in stun, intensity);
+			ApplyVignetteAndOptics(cam, in snap, in state, in stun, intensity);
+		} else {
+			RestoreOverrides();
+		}
+		if (!snap.SuppressCameraMotion) {
+			ApplyFirstPersonMotion(cam, in snap, in state, intensity);
+		}
 	}
 
 	/// <summary>
@@ -216,19 +220,19 @@ internal sealed class SensoryCameraEffects {
 		in VanillaStunTargets stun,
 		float intensity
 	) {
-		if (!TryGetCameraVignetteFields(cam, out object vignette)) return;
+		if (!CameraVignetteAccessor.TryGet(cam, out object vignette)) return;
 
-		if (!_hasCapturedVignetteBaseline && _vignetteChromaField != null) {
-			_vanillaChromaticAberration = (float)_vignetteChromaField.GetValue(vignette);
+		if (!_hasCapturedVignetteBaseline && CameraVignetteAccessor.TryGetChroma(vignette, out float baseChroma)) {
+			_vanillaChromaticAberration = baseChroma;
 			_hasCapturedVignetteBaseline = true;
 		}
 
 		float tunnelDrive = ComputeTunnelDrive(in snap);
-		_vignetteIntensityField?.SetValue(vignette, Mathf.Max(stun.Vignette, tunnelDrive * 0.46f * intensity));
+		CameraVignetteAccessor.SetIntensity(vignette, Mathf.Max(stun.Vignette, tunnelDrive * 0.46f * intensity));
 
 		ComputeBlurAndChroma(in snap, in state, intensity, out float blurDrive, out float chromaDrive);
-		_vignetteBlurField?.SetValue(vignette, Mathf.Max(stun.Blur, blurDrive));
-		_vignetteChromaField?.SetValue(vignette, _vanillaChromaticAberration + chromaDrive);
+		CameraVignetteAccessor.SetBlur(vignette, Mathf.Max(stun.Blur, blurDrive));
+		CameraVignetteAccessor.SetChroma(vignette, _vanillaChromaticAberration + chromaDrive);
 
 		_cameraOverridesApplied = true;
 	}
@@ -389,7 +393,8 @@ internal sealed class SensoryCameraEffects {
 		!CameraController.IsThirdPerson
 		&& !CameraController.CinematicMode
 		&& !Cursor.visible
-		&& InventoryManager.Parent?.ParentSlot == null;
+		&& InventoryManager.Parent.IsAlive()
+		&& InventoryManager.Parent.ParentSlot == null;
 
 	/// <summary>
 	/// Restores <see cref="CameraController.CameraColorControl"/> and <c>CameraVignette</c> fields
@@ -412,7 +417,7 @@ internal sealed class SensoryCameraEffects {
 	/// Reads vanilla's effective stun level for post-process restoration (full stun when dead).
 	/// </summary>
 	private static float ReadVanillaStun(Human human) {
-		if (human?.DamageState == null) return 0f;
+		if (!human.IsAlive() || human.DamageState == null) return 0f;
 		return human.IsDead ? human.DamageState.MaxDamage : human.DamageState.Stun;
 	}
 
@@ -432,32 +437,113 @@ internal sealed class SensoryCameraEffects {
 	/// Restores <c>CameraVignette</c> intensity, blur, and chromatic aberration baseline.
 	/// </summary>
 	private void RestoreVignette(CameraController cam, float stun) {
-		if (!TryGetCameraVignetteFields(cam, out object vignette)) return;
-		_vignetteIntensityField?.SetValue(vignette, Mathf.Lerp(0f, 0.5f, stun / 80f));
-		_vignetteBlurField?.SetValue(vignette, Mathf.Lerp(0f, 1f, stun / 50f));
-		if (_hasCapturedVignetteBaseline && _vignetteChromaField != null) {
-			_vignetteChromaField.SetValue(vignette, _vanillaChromaticAberration);
+		if (!CameraVignetteAccessor.TryGet(cam, out object vignette)) return;
+		CameraVignetteAccessor.SetIntensity(vignette, Mathf.Lerp(0f, 0.5f, stun / 80f));
+		CameraVignetteAccessor.SetBlur(vignette, Mathf.Lerp(0f, 1f, stun / 50f));
+		if (_hasCapturedVignetteBaseline) {
+			CameraVignetteAccessor.SetChroma(vignette, _vanillaChromaticAberration);
 		}
 	}
+}
 
-	/// <summary>
-	/// Resolves <c>intensity</c>, <c>blur</c>, and <c>chromaticAberration</c> fields on
-	/// <see cref="CameraController"/>'s vignette component via cached reflection.
-	/// </summary>
-	private static bool TryGetCameraVignetteFields(CameraController cam, out object vignette) {
-		vignette = CameraVignetteField?.GetValue(cam);
+/// <summary>
+/// Compiled expression accessors for <see cref="CameraController"/>'s optional vignette component so
+/// per-frame post-process updates allocate zero garbage.
+/// </summary>
+internal static class CameraVignetteAccessor {
+	private static readonly Func<CameraController, object> GetCameraVignette = BuildCameraVignetteGetter();
+	private static Action<object, float> _setIntensity;
+	private static Action<object, float> _setBlur;
+	private static Action<object, float> _setChroma;
+	private static Func<object, float> _getChroma;
+	private static bool _resolved;
+
+	/// <summary>Resolves the live vignette component from <paramref name="cam"/> and caches field delegates once.</summary>
+	public static bool TryGet(CameraController cam, out object vignette) {
+		if (cam == null || GetCameraVignette == null) {
+			vignette = null;
+			return false;
+		}
+		vignette = GetCameraVignette(cam);
 		if (vignette is not Object unityVignette || unityVignette == null) {
 			vignette = null;
 			return false;
 		}
 
-		if (!_vignetteFieldsResolved) {
-			_vignetteFieldsResolved = true;
-			System.Type t = vignette.GetType();
-			_vignetteIntensityField = AccessTools.Field(t, "intensity");
-			_vignetteBlurField = AccessTools.Field(t, "blur");
-			_vignetteChromaField = AccessTools.Field(t, "chromaticAberration");
+		if (!_resolved) {
+			_resolved = true;
+			Type t = vignette.GetType();
+			_setIntensity = BuildFloatSetter(AccessTools.Field(t, "intensity"));
+			_setBlur = BuildFloatSetter(AccessTools.Field(t, "blur"));
+			FieldInfo chromaField = AccessTools.Field(t, "chromaticAberration");
+			_setChroma = BuildFloatSetter(chromaField);
+			_getChroma = BuildFloatGetter(chromaField);
 		}
 		return true;
+	}
+
+	/// <summary>Writes the vignette <c>intensity</c> field.</summary>
+	public static void SetIntensity(object vignette, float value) {
+		if (vignette != null) _setIntensity?.Invoke(vignette, value);
+	}
+
+	/// <summary>Writes the vignette <c>blur</c> field.</summary>
+	public static void SetBlur(object vignette, float value) {
+		if (vignette != null) _setBlur?.Invoke(vignette, value);
+	}
+
+	/// <summary>Writes the vignette <c>chromaticAberration</c> field.</summary>
+	public static void SetChroma(object vignette, float value) {
+		if (vignette != null) _setChroma?.Invoke(vignette, value);
+	}
+
+	/// <summary>Reads the vignette <c>chromaticAberration</c> field when available.</summary>
+	public static bool TryGetChroma(object vignette, out float value) {
+		if (_getChroma == null || vignette == null) {
+			value = 0f;
+			return false;
+		}
+		value = _getChroma(vignette);
+		return true;
+	}
+
+	/// <summary>Compiles a getter for <c>CameraController.CameraVignette</c>.</summary>
+	private static Func<CameraController, object> BuildCameraVignetteGetter() {
+		FieldInfo field = AccessTools.Field(typeof(CameraController), "CameraVignette");
+		if (field == null || field.IsStatic) return null;
+		try {
+			ParameterExpression camParam = Expression.Parameter(typeof(CameraController), "cam");
+			UnaryExpression body = Expression.Convert(Expression.Field(camParam, field), typeof(object));
+			return Expression.Lambda<Func<CameraController, object>>(body, camParam).Compile();
+		} catch {
+			return null;
+		}
+	}
+
+	/// <summary>Compiles a zero-boxing setter for a float field on an erased object target.</summary>
+	private static Action<object, float> BuildFloatSetter(FieldInfo field) {
+		if (field == null || field.IsStatic || field.IsInitOnly || field.IsLiteral || field.FieldType != typeof(float) || field.DeclaringType == null) {
+			return null;
+		}
+		try {
+			ParameterExpression targetParam = Expression.Parameter(typeof(object), "target");
+			ParameterExpression valueParam = Expression.Parameter(typeof(float), "value");
+			MemberExpression fieldExpr = Expression.Field(Expression.Convert(targetParam, field.DeclaringType), field);
+			return Expression.Lambda<Action<object, float>>(Expression.Assign(fieldExpr, valueParam), targetParam, valueParam).Compile();
+		} catch {
+			return null;
+		}
+	}
+
+	/// <summary>Compiles a zero-boxing getter for a float field on an erased object target.</summary>
+	private static Func<object, float> BuildFloatGetter(FieldInfo field) {
+		if (field == null || field.IsStatic || field.FieldType != typeof(float) || field.DeclaringType == null) return null;
+		try {
+			ParameterExpression targetParam = Expression.Parameter(typeof(object), "target");
+			MemberExpression fieldExpr = Expression.Field(Expression.Convert(targetParam, field.DeclaringType), field);
+			return Expression.Lambda<Func<object, float>>(fieldExpr, targetParam).Compile();
+		} catch {
+			return null;
+		}
 	}
 }

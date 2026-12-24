@@ -14,8 +14,11 @@ namespace Stationeers.SensoryKit;
 internal sealed class EcgWaveformGraphic : MaskableGraphic {
 	/// <summary>Waveform profile rendered by <see cref="EcgWaveformGraphic"/>.</summary>
 	public enum WaveformMode : byte {
+		/// <summary>Human P-QRS-T cardiac waveform.</summary>
 		Human,
+		/// <summary>Zrilian biphasic pulse waveform.</summary>
 		Zrilian,
+		/// <summary>Droid digital bus clock waveform.</summary>
 		Robot
 	}
 

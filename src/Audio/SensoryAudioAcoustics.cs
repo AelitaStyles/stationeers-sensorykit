@@ -40,22 +40,26 @@ internal static class SensoryAudioAcoustics {
 	/// <summary>
 	/// Plays the vanilla Droid electrical failure sound on <paramref name="human"/>.
 	/// </summary>
-	public static void PlayDroidElectricalFailure(Human human, float volume) =>
-		human?.PlaySound(Defines.Sounds.ElectricalFailure, volume, 1f);
+	public static void PlayDroidElectricalFailure(Human human, float volume) {
+		if (human != null) {
+			human.PlaySound(Defines.Sounds.ElectricalFailure, volume, 1f);
+		}
+	}
+
+	/// <summary>
+	/// Returns <c>true</c> for emergency airway states that must never be overridden by thermal or reflex logic.
+	/// </summary>
+	public static bool IsEmergencyAirwayState(BreathingState state) =>
+		state is BreathingState.NoAir or BreathingState.FirstBreath or BreathingState.Toxin or BreathingState.LowPressure;
 
 	/// <summary>
 	/// Returns <c>true</c> when <paramref name="human"/> has breathable gas pressure (&gt;= 0.5 kPa)
 	/// and is not in an emergency airway state (<c>NoAir</c>, <c>FirstBreath</c>, <c>Toxin</c>, <c>LowPressure</c>).
 	/// </summary>
-	public static bool CanUseVocalTractForReflex(Human human) {
-		if (!HasBreathableMedium(human) || human.State != EntityState.Alive) return false;
-		return human.BreathingState is not (
-			BreathingState.NoAir
-			or BreathingState.FirstBreath
-			or BreathingState.Toxin
-			or BreathingState.LowPressure
-		);
-	}
+	public static bool CanUseVocalTractForReflex(Human human) =>
+		HasBreathableMedium(human)
+		&& human.State == EntityState.Alive
+		&& !IsEmergencyAirwayState(human.BreathingState);
 
 	/// <summary>
 	/// Returns <c>true</c> when <paramref name="human"/>'s breathing atmosphere has at least 0.5 kPa of gas.
@@ -80,7 +84,7 @@ internal static class SensoryAudioAcoustics {
 	/// Returns a helium voice pitch multiplier when breathing &gt; 1 kPa of Helium, matching vanilla breathing.
 	/// </summary>
 	public static float GetHeliumPitch(Human human) =>
-		human?.BreathingAtmosphere != null && human.BreathingAtmosphere.PartialPressureHelium.ToFloat() > 1.0f
+		human != null && human.BreathingAtmosphere != null && human.BreathingAtmosphere.PartialPressureHelium.ToFloat() > 1.0f
 			? 1.32f
 			: 1.0f;
 
@@ -143,7 +147,8 @@ internal static class SensoryAudioAcoustics {
 	/// Samples three intermediate grid cells between source and listener, rejecting paths that cross vacuum.
 	/// </summary>
 	private static bool TrySampleMidpointPressures(Vector3 sourcePos, Vector3 listenerPos, ref float minPathKpa) {
-		AtmosphericsController atmosCtrl = GridController.World?.AtmosphericsController;
+		GridController world = GridController.World;
+		AtmosphericsController atmosCtrl = world != null ? world.AtmosphericsController : null;
 		if (atmosCtrl == null) return true;
 
 		for (int step = 1; step <= 3; step++) {

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System.Collections.Generic;
+using System.Diagnostics;
 using Assets.Scripts;
 using Assets.Scripts.Inventory;
 using Assets.Scripts.Networking;
@@ -9,7 +9,6 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Entities;
 using LaunchPadBooster.Networking;
 using Stationeers.ModKit;
-using UnityEngine;
 
 namespace Stationeers.SensoryKit;
 
@@ -18,9 +17,6 @@ namespace Stationeers.SensoryKit;
 /// so nearby peers hear it in 3D space.
 /// </summary>
 public sealed class SensoryAudioMessage : INetworkMessage {
-	private const float ServerMinIntervalSeconds = 0.18f;
-	private static readonly Dictionary<(long HostId, SensoryCueKind Kind), float> LastRelayTimeByHostAndKind = new();
-
 	/// <summary>Reference id of the <see cref="Human"/> that made the sound.</summary>
 	public long EntityId { get; set; }
 
@@ -39,7 +35,7 @@ public sealed class SensoryAudioMessage : INetworkMessage {
 	/// <summary>
 	/// Clears server-side relay rate-limit tracking on world teardown.
 	/// </summary>
-	internal static void ClearSessionState() => LastRelayTimeByHostAndKind.Clear();
+	internal static void ClearSessionState() => SensoryRelayRateLimiter.Clear();
 
 	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
@@ -61,10 +57,11 @@ public sealed class SensoryAudioMessage : INetworkMessage {
 
 	/// <inheritdoc />
 	public void Process(long clientId) {
-		if (SensoryHost.IsYielded || EntityId <= 0 || CueKind == SensoryCueKind.None) return;
+		if (!SensoryHost.IsInitialised || SensoryHost.RefreshYieldIfNeeded() || EntityId <= 0 || CueKind == SensoryCueKind.None) {
+			return;
+		}
 
-		Human sourceHuman = Thing.Find<Human>(EntityId);
-		if (!sourceHuman.IsAlive()) return;
+		if (!ThingLifetime.TryFindAlive(EntityId, out Human sourceHuman)) return;
 
 		if (NetworkManager.IsServer && !TryValidateAndRecordRelay(clientId, sourceHuman)) {
 			return;
@@ -80,17 +77,9 @@ public sealed class SensoryAudioMessage : INetworkMessage {
 	/// <summary>
 	/// Verifies sender ownership and enforces the per-client, per-cue server relay rate limit.
 	/// </summary>
-	private bool TryValidateAndRecordRelay(long clientId, Human sourceHuman) {
-		if (!SenderOwnsEntity(clientId, sourceHuman)) return false;
-
-		float now = Time.unscaledTime;
-		var rateKey = (clientId, CueKind);
-		if (LastRelayTimeByHostAndKind.TryGetValue(rateKey, out float lastTime) && now - lastTime < ServerMinIntervalSeconds) {
-			return false;
-		}
-		LastRelayTimeByHostAndKind[rateKey] = now;
-		return true;
-	}
+	private bool TryValidateAndRecordRelay(long clientId, Human sourceHuman) =>
+		SenderOwnsEntity(clientId, sourceHuman)
+		&& SensoryRelayRateLimiter.TryRecord(clientId, CueKind, Stopwatch.GetTimestamp());
 
 	/// <summary>
 	/// Returns <c>true</c> if <paramref name="clientId"/> owns <paramref name="sourceHuman"/> via registered character or brain client id.

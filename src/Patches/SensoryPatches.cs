@@ -99,7 +99,7 @@ internal static class SensoryPatches {
 			if (!IsActiveLocalOrganic(__instance)) return;
 
 			BreathingState state = __instance.BreathingState;
-			if (IsEmergencyAirwayState(state)) return;
+			if (SensoryAudioAcoustics.IsEmergencyAirwayState(state)) return;
 
 			bool sealedHelmet = PlayerStateHelper.GetClosedEvaHelmet(__instance) != null;
 			if (!PlayerStateHelper.TryGetEffectiveTemperatureC(__instance, sealedHelmet, out float tempC)) {
@@ -109,12 +109,6 @@ internal static class SensoryPatches {
 			float hotThresh = __instance.SpeciesClass == SpeciesClass.Zrilian ? 62f : 46f;
 			ApplyThermalBreathingState(__instance, state, tempC, hotThresh);
 		}
-
-		/// <summary>
-		/// Returns <c>true</c> for emergency airway states that must never be overridden by thermal breathing logic.
-		/// </summary>
-		private static bool IsEmergencyAirwayState(BreathingState state) =>
-			state is BreathingState.NoAir or BreathingState.FirstBreath or BreathingState.Toxin or BreathingState.LowPressure;
 
 		/// <summary>
 		/// Demotes cold-only stressed panting back to calm/exertion breathing and engages stressed panting in high heat.
@@ -175,10 +169,13 @@ internal static class SensoryPatches {
 	}
 
 	/// <summary>
-	/// Returns <c>true</c> when this copy of the kit owns local sensory audio on a non-headless client.
+	/// Returns <c>true</c> when this copy of the kit is initialised and owns local sensory audio on a non-headless client.
 	/// </summary>
 	private static bool IsSensoryAudioEnabled() =>
-		!GameManager.IsBatchMode && !SensoryHost.IsYielded && SensoryConfig.EffectiveSensoryAudio;
+		!GameManager.IsBatchMode
+		&& SensoryHost.IsInitialised
+		&& !SensoryHost.RefreshYieldIfNeeded()
+		&& SensoryConfig.EffectiveSensoryAudio;
 
 	/// <summary>
 	/// Returns <c>true</c> when <paramref name="human"/> is the alive, local, organic player and sensory audio is active.

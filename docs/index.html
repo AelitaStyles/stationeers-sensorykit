@@ -63,7 +63,7 @@
 						<tbody>
 							<tr>
 								<td data-label="Area">Core, Visuals &amp; UI</td>
-								<td data-label="Key types"><code><a href="./host-config.html#sensory-host">SensoryHost</a></code>, <code><a href="./host-config.html#sensory-feedback-controller">SensoryFeedbackController</a></code>, <code><a href="./host-config.html#sensory-visual-overlay">SensoryVisualOverlay</a></code>, <code>SensoryCameraEffects</code>, <code><a href="./host-config.html#ecg-waveform-graphic">EcgWaveformGraphic</a></code></td>
+								<td data-label="Key types"><code><a href="./host-config.html#sensory-host">SensoryHost</a></code>, <code><a href="./host-config.html#sensory-feedback-controller">SensoryFeedbackController</a></code>, <code><a href="./host-config.html#sensory-visual-overlay">SensoryVisualOverlay</a></code>, <code><a href="./host-config.html#sensory-visual-overlay">SensoryOverlayTextures</a></code>, <code><a href="./host-config.html#sensory-camera-effects">SensoryCameraEffects</a></code>, <code><a href="./host-config.html#sensory-camera-effects">CameraVignetteAccessor</a></code>, <code><a href="./host-config.html#ecg-waveform-graphic">EcgWaveformGraphic</a></code></td>
 								<td data-label="Reference"><a href="./host-config.html">Host, Config &amp; Visuals</a></td>
 							</tr>
 							<tr>
@@ -73,17 +73,17 @@
 							</tr>
 							<tr>
 								<td data-label="Area">Audio</td>
-								<td data-label="Key types"><code><a href="./audio-simulation.html#sensory-audio-mixers">SensoryAudioMixers</a></code>, <code><a href="./audio-simulation.html#sensory-audio-bundle">SensoryAudioBundle</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryAudioController</a></code>, <code>SensoryAudioResources</code>, <code>SensoryAudioAcoustics</code>, <code>SensoryRemoteCuePlayer</code>, <code>SensoryProceduralAudio</code></td>
+								<td data-label="Key types"><code><a href="./audio-simulation.html#sensory-audio-mixers">SensoryAudioMixers</a></code>, <code><a href="./audio-simulation.html#sensory-audio-bundle">SensoryAudioBundle</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryAudioController</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryAudioResources</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryAudioAcoustics</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryRemoteCuePlayer</a></code>, <code><a href="./audio-simulation.html#sensory-audio-controller">SensoryProceduralAudio</a></code></td>
 								<td data-label="Reference"><a href="./audio-simulation.html#sensory-audio-mixers">Audio, Simulation &amp; Networking</a></td>
 							</tr>
 							<tr>
 								<td data-label="Area">Simulation</td>
-								<td data-label="Key types"><code><a href="./audio-simulation.html#simulation">CardiacBpmModel</a></code>, <code>SensoryCurves</code>, <code>SensoryStateTracker</code>, <code>SensorySnapshot</code>, <code>PlayerStateHelper</code>, <code>PlayerStormAndBpmHelper</code></td>
+								<td data-label="Key types"><code><a href="./audio-simulation.html#simulation">CardiacBpmModel</a></code>, <code><a href="./audio-simulation.html#organic-bpm-inputs">OrganicBpmInputs</a></code>, <code><a href="./audio-simulation.html#simulation">SensoryCurves</a></code>, <code><a href="./audio-simulation.html#simulation">SensoryStateTracker</a></code>, <code><a href="./audio-simulation.html#organic-bpm-inputs">SensorySnapshot</a></code>, <code><a href="./audio-simulation.html#simulation">PlayerStateHelper</a></code>, <code><a href="./audio-simulation.html#simulation">PlayerStormAndBpmHelper</a></code></td>
 								<td data-label="Reference"><a href="./audio-simulation.html#simulation">Audio, Simulation &amp; Networking</a></td>
 							</tr>
 							<tr>
 								<td data-label="Area">Networking &amp; Patches</td>
-								<td data-label="Key types"><code><a href="./audio-simulation.html#networking">SensoryCueKind</a></code>, <code>SensoryAudioMessage</code>, <code>SensoryNetwork</code>, <code>SensoryAudioCodec</code>, <code><a href="./audio-simulation.html#patches">SensoryPatches</a></code></td>
+								<td data-label="Key types"><code><a href="./audio-simulation.html#networking">SensoryCueKind</a></code>, <code><a href="./audio-simulation.html#networking">SensoryAudioMessage</a></code>, <code><a href="./audio-simulation.html#networking">SensoryNetwork</a></code>, <code><a href="./audio-simulation.html#networking">SensoryAudioCodec</a></code>, <code><a href="./audio-simulation.html#networking">SensoryRelayRateLimiter</a></code>, <code><a href="./audio-simulation.html#patches">SensoryPatches</a></code></td>
 								<td data-label="Reference"><a href="./audio-simulation.html#networking">Audio, Simulation &amp; Networking</a></td>
 							</tr>
 						</tbody>
@@ -153,20 +153,21 @@ public sealed class ExamplePlugin : BaseUnityPlugin {
 				<p>
 					Optional embedded <code>.wav</code> clips (PCM or IMA-ADPCM) live under
 					<code>Assets/Build/Audio/</code> as <code>&lt;AssemblyName&gt;.Assets.Audio.&lt;clip&gt;.wav</code>
-					(e.g. <code>MaydayMedical.Assets.Audio.heartbeat_s1.wav</code>) and load via
-					<code>SensoryAudioBundle</code> and <code>PrefabKit.EmbeddedAssetPack</code>. Missing clips fall
-					back to <code>SensoryProceduralAudio</code> (heartbeat, Geiger clicks, comms beeps, opt-in
-					tinnitus).
+					(for example <code>MaydayMedical.Assets.Audio.heartbeat_s1.wav</code>) and decode on demand via
+					<code>SensoryAudioBundle</code> and <code>PrefabKit.EmbeddedAssetPack</code>. Comms radio tones
+					and cold-boot audio load lazily without decoding the full status-effect clip bank, and missing
+					clips fall back cleanly to <code>SensoryProceduralAudio</code> (heartbeat, Geiger clicks, comms
+					beeps, and opt-in tinnitus).
 				</p>
 			</section>
 
 			<section aria-labelledby="invariants">
 				<h2 id="invariants">Design invariants</h2>
 				<ul>
-					<li><strong>Load-order-independent yielding:</strong> <code>SensoryHost</code> subscribes to <code>AppDomain.CurrentDomain.AssemblyLoad</code> (setting a volatile dirty flag), letting fallback mods yield with zero per-frame allocations regardless of BepInEx load order.</li>
-					<li><strong>Headless safety:</strong> Audio, embedded assets, visual overlays, and camera post-processing are guarded by <code>GameManager.IsBatchMode</code>; server relay timestamps still clear on <code>WorldManager.ClearWorld</code>.</li>
-					<li><strong>Camera baseline restoration:</strong> <code>SensoryVisualOverlay</code> restricts camera motion to standing first-person and restores vanilla <code>CameraColorControl</code> and <code>CameraVignette</code> baselines on pause, disable, yield, or teardown.</li>
-					<li><strong>Per-mod network isolation:</strong> <code>SensoryAudioMessage</code> is a 12-byte <code>LaunchPadBooster</code> <code>INetworkMessage</code> sent via <code>ModKit.SendToPeers()</code> and scoped per mod by LaunchPadBooster's registry.</li>
+					<li><strong>Load-order-independent yielding:</strong> <code>SensoryHost</code> delegates assembly monitoring to <code>ModKit.AssemblyProbe</code> (driven by <code>AppDomain.CurrentDomain.AssemblyLoad</code> with dynamic-assembly filtering and clean <code>Dispose()</code>) and re-evaluates lazily via <code>RefreshYieldIfNeeded()</code>, letting fallback mods yield with zero per-frame allocations regardless of BepInEx load order. <code>SensoryHost.IsInitialised</code> also prevents unused copies of the kit compiled into non-sensory mods from running patches or processing messages.</li>
+					<li><strong>Headless safety:</strong> Audio, embedded asset decoding, visual overlays, and camera post-processing are guarded by <code>GameManager.IsBatchMode</code>; server relay rate-limit tracking (<code>SensoryRelayRateLimiter</code>) still clears on <code>WorldManager.ClearWorld</code>.</li>
+					<li><strong>Camera baseline restoration:</strong> <code>SensoryCameraEffects</code> restricts camera rotation offsets to standing first-person (<code>CanApplyCameraMotion()</code>), composes monotonically over vanilla stun curves, and restores vanilla <code>CameraColorControl</code> and <code>CameraVignette</code> baselines via <code>RestoreOverrides()</code> on pause, disable, vignette suppression, yield, or teardown.</li>
+					<li><strong>Per-mod network isolation &amp; pooled 3D audio:</strong> <code>SensoryAudioMessage</code> is a 12-byte <code>LaunchPadBooster</code> <code>INetworkMessage</code> sent via <code>ModKit.SendToPeers()</code>, rate-limited per client and cue kind with monotonic <code>Stopwatch</code> ticks (<code>SensoryRelayRateLimiter</code>), and scoped per mod by LaunchPadBooster's registry. Incoming remote cues play through a 4-voice pooled spatial <code>AudioSource</code> host (<code>SensoryRemoteCuePlayer</code>).</li>
 				</ul>
 			</section>
 		</div>

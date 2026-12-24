@@ -57,6 +57,18 @@ internal struct SensorySnapshot {
 	public float BeatPulse01;
 	public bool BeatS1Triggered;
 	public bool BeatS2Triggered;
+
+	// Optional client-side accessibility opt-out suppressions
+	/// <summary>When <c>true</c>, suppresses local heartbeat thump audio.</summary>
+	public bool SuppressHeartbeat { get; set; }
+	/// <summary>When <c>true</c>, suppresses cough and shiver vocal distress cues.</summary>
+	public bool SuppressVocalDistress { get; set; }
+	/// <summary>When <c>true</c>, suppresses tunnel vignette and camera colour-grading overrides.</summary>
+	public bool SuppressVignette { get; set; }
+	/// <summary>When <c>true</c>, suppresses standing first-person flinch, shiver, and dizziness sway.</summary>
+	public bool SuppressCameraMotion { get; set; }
+	/// <summary>When <c>true</c>, suppresses visor static, ISO grain, and H-sync tear overlays.</summary>
+	public bool SuppressHudStatic { get; set; }
 }
 
 /// <summary>
@@ -322,11 +334,14 @@ internal sealed class SensoryStateTracker {
 	}
 
 	/// <summary>Accumulates small per-frame burn increments so continuous heat damage still triggers sizzles.</summary>
-	private void UpdateBurnAccumulator(float dBurn, float clampedDt) {
+	private void UpdateBurnAccumulator(float dBurn, float clampedDt) =>
+		StepBurnAccumulator(ref _burnAccum, dBurn, clampedDt);
+
+	private static void StepBurnAccumulator(ref float accum, float dBurn, float dt) {
 		if (dBurn > 0.001f) {
-			_burnAccum += dBurn;
+			accum += dBurn;
 		} else {
-			_burnAccum = Mathf.MoveTowards(_burnAccum, 0f, clampedDt * 0.5f);
+			accum = Mathf.MoveTowards(accum, 0f, dt * 0.5f);
 		}
 	}
 
@@ -356,7 +371,9 @@ internal sealed class SensoryStateTracker {
 		float stormEm,
 		float clampedDt
 	) {
-		float lungRatio = human.OrganLungs?.DamageState != null ? human.OrganLungs.DamageState.TotalRatio : 0f;
+		float lungRatio = human.OrganLungs.IsAlive() && human.OrganLungs.DamageState != null
+			? human.OrganLungs.DamageState.TotalRatio
+			: 0f;
 		float targetHypoxia = SensoryCurves.ComputeHypoxiaTarget(isDead, human.OxygenQuality, lungRatio, dmg.Oxygen);
 
 		PlayerStateHelper.TryGetEffectiveTemperatureC(human, hasClosedHelmet, out float tempC);
@@ -436,7 +453,8 @@ internal sealed class SensoryStateTracker {
 		float targetSubmersion = isDead ? 0f : PlayerStateHelper.GetDroidLiquidSubmersion(human);
 
 		float droidTempC = 20f;
-		bool hasDroidTemp = !isDead && PlayerStateHelper.TryGetEffectiveTemperatureC(human, hasClosedHelmet && human.Suit != null, out droidTempC);
+		bool wearingSuit = human.Suit != null && human.Suit.AsThing.IsAlive();
+		bool hasDroidTemp = !isDead && PlayerStateHelper.TryGetEffectiveTemperatureC(human, hasClosedHelmet && wearingSuit, out droidTempC);
 		SensoryCurves.ComputeDroidThermalTargets(isDead, hasDroidTemp, droidTempC, spikes.Burn, out float targetHeat, out float targetCryo);
 
 		_droidPower = SensoryCurves.SmoothSymptom(_droidPower, targetPower, clampedDt, onsetRate: 0.55f, recoverRate: 0.40f);
@@ -519,7 +537,7 @@ internal sealed class SensoryStateTracker {
 		_beatPulse = Mathf.MoveTowards(_beatPulse, 0f, clampedDt * 3.4f);
 	}
 
-	/// <summary>Assembles the immutable per-frame <see cref="SensorySnapshot"/> consumed by audio and visuals.</summary>
+	/// <summary>Assembles the per-frame <see cref="SensorySnapshot"/> consumed by audio and visuals.</summary>
 	private SensorySnapshot BuildSnapshot(
 		Human human,
 		in DamageSample dmg,
@@ -588,7 +606,7 @@ internal sealed class SensoryStateTracker {
 		gearBruteSpike = 0f;
 		gearBurnSpike = 0f;
 
-		Thing suitThing = human.Suit?.AsThing;
+		Thing suitThing = human.Suit != null ? human.Suit.AsThing : null;
 		Thing helmetThing = human.HeadAsSpaceHelmet;
 		long signature = ComputeGearSignature(suitThing, helmetThing);
 
@@ -632,11 +650,7 @@ internal sealed class SensoryStateTracker {
 
 	/// <summary>Accumulates small suit/helmet burn ticks and emits an attenuated scorch spike when due.</summary>
 	private float UpdateGearBurnSpike(float dBurn, float dt) {
-		if (dBurn > 0.001f) {
-			_gearBurnAccum += dBurn;
-		} else {
-			_gearBurnAccum = Mathf.MoveTowards(_gearBurnAccum, 0f, dt * 0.5f);
-		}
+		StepBurnAccumulator(ref _gearBurnAccum, dBurn, dt);
 		if (_gearBurnAccum < 0.35f) return 0f;
 
 		float spike = Mathf.Clamp(_gearBurnAccum / 5f, 0.35f, 1f) * 0.55f;

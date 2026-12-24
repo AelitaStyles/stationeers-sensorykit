@@ -7,9 +7,10 @@ namespace Stationeers.SensoryKit;
 
 /// <summary>
 /// Generates lightweight procedural <see cref="AudioClip"/> assets via <see cref="AudioClip.Create"/>
-/// for Geiger radiation clicks, opt-in concussion tinnitus, and fallback heartbeat thumps.
+/// for Geiger radiation clicks, opt-in concussion tinnitus, fallback heartbeat thumps, and VHF comms tones.
 /// </summary>
 internal static class SensoryProceduralAudio {
+	/// <summary>PCM sample rate (Hz) used for all procedural sensory clips.</summary>
 	internal const int SampleRate = 44100;
 
 	/// <summary>
@@ -54,16 +55,6 @@ internal static class SensoryProceduralAudio {
 	/// Creates a click-free looping dual-sine ~3.92 kHz tinnitus clip for opt-in concussion audio.
 	/// </summary>
 	public static AudioClip CreateTinnitusLoop() => CreateMonoClip("SensoryKit_Proc_TinnitusLoop", GenerateTinnitusLoopSamples());
-
-	/// <summary>
-	/// Generates raw PCM samples for the fallback S1 ("lub") heartbeat thump.
-	/// </summary>
-	internal static float[] GenerateFallbackHeartbeatS1Samples() => GenerateHeartbeatThumpSamples(62f, 34f, 0.14f, 0.85f);
-
-	/// <summary>
-	/// Generates raw PCM samples for the fallback S2 ("dub") heartbeat thump.
-	/// </summary>
-	internal static float[] GenerateFallbackHeartbeatS2Samples() => GenerateHeartbeatThumpSamples(54f, 30f, 0.11f, 0.62f);
 
 	/// <summary>
 	/// Creates a damped low-frequency fallback S1 ("lub") heartbeat thump when embedded audio is absent.
