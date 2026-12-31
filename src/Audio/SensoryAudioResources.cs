@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using Stationeers.ModKit;
 using UnityEngine;
 using UnityEngine.Audio;
-using Object = UnityEngine.Object;
 using Random = UnityEngine.Random;
 
 namespace Stationeers.SensoryKit;
@@ -20,15 +20,6 @@ internal sealed class SensoryAudioResources : IDisposable {
 	private bool _ownsHeartbeatS1;
 	private bool _ownsHeartbeatS2;
 	private bool _mixerAssigned;
-
-	/// <summary>Primary SFX mixer group used for local 2D sensory sources.</summary>
-	public AudioMixerGroup SfxGroup { get; private set; }
-
-	/// <summary>External world mixer group used for unoccluded 3D remote cues.</summary>
-	public AudioMixerGroup ExternalGroup { get; private set; }
-
-	/// <summary>Muffled/occluded mixer group used for wall- or helmet-occluded 3D remote cues.</summary>
-	public AudioMixerGroup OccludedGroup { get; private set; }
 
 	/// <summary>S1 ("lub") heartbeat clip (bundle asset or procedural fallback).</summary>
 	public AudioClip HeartbeatS1 { get; private set; }
@@ -163,18 +154,14 @@ internal sealed class SensoryAudioResources : IDisposable {
 	}
 
 	/// <summary>
-	/// Resolves Stationeers' <c>SFX</c>, <c>External</c>, and <c>Occluded</c> mixer groups
+	/// Resolves Stationeers' audio mixer groups via <see cref="AudioMixerHelper"/>
 	/// and assigns them to the supplied 2D sources and pooled 3D remote sources.
 	/// </summary>
 	public void EnsureMixerAssigned(AudioSource[] localSources, AudioSource[] remote3DSources) {
-		if (_mixerAssigned || !SensoryAudioMixers.EnsureResolved()) return;
+		if (_mixerAssigned || !AudioMixerHelper.EnsureResolved()) return;
 
-		SfxGroup = SensoryAudioMixers.Sfx;
-		ExternalGroup = SensoryAudioMixers.External;
-		OccludedGroup = SensoryAudioMixers.Occluded;
-
-		AssignMixerToArray(localSources, SfxGroup);
-		AssignMixerToArray(remote3DSources, ExternalGroup != null ? ExternalGroup : SfxGroup);
+		AssignMixerToArray(localSources, AudioMixerHelper.Sfx);
+		AssignMixerToArray(remote3DSources, AudioMixerHelper.ResolveWorldGroup(occluded: false));
 		_mixerAssigned = true;
 	}
 
@@ -186,13 +173,10 @@ internal sealed class SensoryAudioResources : IDisposable {
 	}
 
 	/// <summary>
-	/// Clears cached mixer group references on world unload so they re-resolve in the next world.
+	/// Clears cached mixer assignment flag on world unload so sources re-bind in the next world.
 	/// </summary>
 	public void ClearMixerState() {
 		_mixerAssigned = false;
-		SfxGroup = null;
-		ExternalGroup = null;
-		OccludedGroup = null;
 	}
 
 	/// <summary>
@@ -221,12 +205,12 @@ internal sealed class SensoryAudioResources : IDisposable {
 	/// </summary>
 	public void Dispose() {
 		ClearMixerState();
-		DestroyClip(GeigerClick);
-		DestroyClip(TinnitusClip);
-		DestroyClip(CommsRxBeep);
-		DestroyClip(CommsTxPip);
-		if (_ownsHeartbeatS1) DestroyClip(HeartbeatS1);
-		if (_ownsHeartbeatS2) DestroyClip(HeartbeatS2);
+		DestroyOwnedClip(GeigerClick);
+		DestroyOwnedClip(TinnitusClip);
+		DestroyOwnedClip(CommsRxBeep);
+		DestroyOwnedClip(CommsTxPip);
+		if (_ownsHeartbeatS1) DestroyOwnedClip(HeartbeatS1);
+		if (_ownsHeartbeatS2) DestroyOwnedClip(HeartbeatS2);
 
 		GeigerClick = null;
 		TinnitusClip = null;
@@ -360,10 +344,5 @@ internal sealed class SensoryAudioResources : IDisposable {
 		return result;
 	}
 
-	/// <summary>Destroys a procedurally created <see cref="AudioClip"/> if non-null.</summary>
-	private static void DestroyClip(AudioClip clip) {
-		if (clip != null) {
-			Object.Destroy(clip);
-		}
-	}
+	private static void DestroyOwnedClip(AudioClip clip) => ThingLifetime.DestroyAsset(ref clip);
 }

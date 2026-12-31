@@ -123,7 +123,7 @@ public static class SensoryHost {
 		}
 		RefreshYieldIfNeeded();
 		SensoryFeedbackController.ClearSessionState();
-		SensoryAudioMixers.Reset();
+		AudioMixerHelper.Reset();
 	}
 
 	/// <summary>
@@ -138,7 +138,7 @@ public static class SensoryHost {
 			_yielded = false;
 		}
 		SensoryFeedbackController.Shutdown();
-		SensoryAudioMixers.Reset();
+		AudioMixerHelper.Reset();
 		SensoryConfig.Reset();
 		Log = null;
 	}

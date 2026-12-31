@@ -3,6 +3,7 @@
 
 using Assets.Scripts.Objects.Entities;
 using CharacterCustomisation;
+using Stationeers.ModKit;
 using UnityEngine;
 using UnityEngine.Audio;
 
@@ -58,8 +59,7 @@ internal sealed partial class SensoryAudioController {
 		_pendingCough = false;
 		_lastVocalWasCough = true;
 		AudioClip[] coughPool = _resources.GetCoughPool(human.Gender == Gender.Female);
-		float thirstSeverity = Mathf.Clamp01(SensoryFeedbackController.CurrentSnapshot.Thirst);
-		_thirstTimer = Mathf.Lerp(62f, 15f, thirstSeverity) * Random.Range(0.85f, 1.15f);
+		_thirstTimer = Mathf.Lerp(62f, 15f, _lastThirst) * Random.Range(0.85f, 1.15f);
 
 		float localVol = _pendingCoughVol * gainScale;
 		if (!SensoryAudioResources.PlayRandomPitched(_vocalSource, coughPool, localVol, 0.96f * heliumMult, 1.05f * heliumMult, out byte variant, out float pitch, out float duration)) {
@@ -68,9 +68,7 @@ internal sealed partial class SensoryAudioController {
 
 		_sharedVocalCooldown = MinSharedVocalGapSeconds;
 		HoldBreathAudio(duration + 0.45f);
-		if (SensoryAudioAcoustics.HasAudibleWorldAtmosphere(human)) {
-			SensoryNetwork.SendAudio(human.ReferenceId, SensoryCueKind.DryCough, variant, pitch, _pendingCoughVol);
-		}
+		BroadcastIfAudible(human, SensoryCueKind.DryCough, variant, pitch, _pendingCoughVol);
 		return true;
 	}
 
@@ -80,8 +78,7 @@ internal sealed partial class SensoryAudioController {
 	private bool FireShiverCue(Human human, float gainScale, float heliumMult) {
 		_pendingShiver = false;
 		_lastVocalWasCough = false;
-		float coldSeverity = Mathf.Clamp01(SensoryFeedbackController.CurrentSnapshot.Hypothermia);
-		_coldTimer = Mathf.Lerp(32f, 16f, coldSeverity) * Random.Range(0.85f, 1.15f);
+		_coldTimer = Mathf.Lerp(32f, 16f, _lastHypothermia) * Random.Range(0.85f, 1.15f);
 
 		float pitchScale = heliumMult > 1f ? 1.06f : 1f;
 		float pitch = Mathf.Clamp(Random.Range(0.96f, 1.04f) * pitchScale, 0.7f, 1.4f);
@@ -89,9 +86,7 @@ internal sealed partial class SensoryAudioController {
 		_vocalSource.PlayOneShot(_resources.ColdShiver, _pendingShiverVol * gainScale);
 		_sharedVocalCooldown = MinSharedVocalGapSeconds;
 		HoldBreathAudio(_resources.ColdShiver.length / Mathf.Max(0.5f, pitch) + 0.45f);
-		if (SensoryAudioAcoustics.HasAudibleWorldAtmosphere(human)) {
-			SensoryNetwork.SendAudio(human.ReferenceId, SensoryCueKind.ColdShiver, 0, pitch, _pendingShiverVol);
-		}
+		BroadcastIfAudible(human, SensoryCueKind.ColdShiver, 0, pitch, _pendingShiverVol);
 		return true;
 	}
 
@@ -103,7 +98,7 @@ internal sealed partial class SensoryAudioController {
 		if (_vocalSource == null) return;
 		AudioSource breathSrc = ResolveBreathAudioSource(human);
 		AudioMixerGroup breathMixer = breathSrc != null ? breathSrc.outputAudioMixerGroup : null;
-		AudioMixerGroup target = breathMixer != null ? breathMixer : _resources.SfxGroup;
+		AudioMixerGroup target = breathMixer != null ? breathMixer : AudioMixerHelper.Sfx;
 		if (target != null && _vocalSource.outputAudioMixerGroup != target) {
 			_vocalSource.outputAudioMixerGroup = target;
 		}

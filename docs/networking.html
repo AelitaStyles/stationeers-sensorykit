@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>Networking | Stationeers Sensory Kit</title>
+	<meta name="description" content="API reference for Networking in Stationeers Sensory Kit.">
+	<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+	<a class="skip-link" href="#main-content">Skip to main content</a>
+	<header class="site-header">
+		<div class="header-inner">
+			<a class="site-brand" href="./index.html">Stationeers Sensory Kit</a>
+			<nav class="primary-nav" aria-label="Primary">
+				<ul>
+					<li><a href="./index.html">Overview</a></li>
+					<li><a href="./core.html">Core</a></li>
+					<li><a href="./networking.html" aria-current="page">Networking</a></li>
+				</ul>
+			</nav>
+		</div>
+	</header>
+	<main class="page-layout">
+		<aside class="page-toc" aria-label="On this page">
+			<p class="page-toc-title">On this page</p>
+			<ul>
+				<li><a href="#sensory-audio-message">SensoryAudioMessage</a></li>
+				<li><a href="#sensory-cue-kind">SensoryCueKind</a></li>
+			</ul>
+		</aside>
+		<div class="page-content">
+			<section class="page-intro">
+				<h1 id="main-content" tabindex="-1">Networking</h1>
+				<p class="lead">Public API types in Networking (2 types).</p>
+			</section>
+			<section>
+				<h2 id="sensory-audio-message"><code>SensoryAudioMessage</code></h2>
+				<p class="decl">public sealed class SensoryAudioMessage : INetworkMessage &middot; Stationeers.SensoryKit &middot; src/Networking/SensoryAudioMessage.cs</p>
+				<p>Compact network message (12 bytes: 8 for the entity id, 4 for the cue fields) broadcasting an external sensory audio cue from a player so nearby peers hear it in 3D space.</p>
+				<div tabindex="0" role="region" aria-labelledby="sensory-audio-message-members" class="table-wrapper">
+					<table>
+						<caption id="sensory-audio-message-members">SensoryAudioMessage Members</caption>
+						<thead><tr><th scope="col">Signature</th><th scope="col">Kind</th><th scope="col">Summary</th></tr></thead>
+						<tbody>
+							<tr>
+								<td data-label="Signature"><code>public long EntityId { get; set; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Reference id of the <code>Human</code> that made the sound.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public SensoryCueKind CueKind { get; set; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Which cue to play.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public byte Variant { get; set; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Index of the clip variant to play (wrapped by the receiver).</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public byte PitchByte { get; set; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Pitch quantised by <code>SensoryAudioCodec.EncodePitch</code>.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public byte VolumeByte { get; set; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Volume quantised by <code>SensoryAudioCodec.EncodeVolume</code>.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public void Serialize(RocketBinaryWriter writer)</code></td>
+								<td data-label="Kind">Method</td>
+								<td data-label="Summary">-</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public void Deserialize(RocketBinaryReader reader)</code></td>
+								<td data-label="Kind">Method</td>
+								<td data-label="Summary">-</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public void Process(long clientId)</code></td>
+								<td data-label="Kind">Method</td>
+								<td data-label="Summary">-</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+			<section>
+				<h2 id="sensory-cue-kind"><code>SensoryCueKind</code></h2>
+				<p class="decl">public enum SensoryCueKind : byte &middot; Stationeers.SensoryKit &middot; src/Networking/SensoryAudioCodec.cs</p>
+				<p>External sensory audio cues audible to nearby players in multiplayer. Internal cues (heartbeat, stomach rumble, tinnitus, Geiger, visor static) stay local.</p>
+				<div tabindex="0" role="region" aria-labelledby="sensory-cue-kind-members" class="table-wrapper">
+					<table>
+						<caption id="sensory-cue-kind-members">SensoryCueKind Values</caption>
+						<thead><tr><th scope="col">Signature</th><th scope="col">Kind</th><th scope="col">Summary</th></tr></thead>
+						<tbody>
+							<tr>
+								<td data-label="Signature"><code>None = 0</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">No cue / sentinel value.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>DryCough = 1</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Dehydration or throat-irritation dry cough.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>ColdShiver = 2</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Hypothermia shiver vocalisation.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>BruteHit = 3</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Blunt physical impact body thud.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>BurnSizzle = 4</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Thermal burn sizzle.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>DroidServo = 5</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Strained Droid actuator servo whine.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>DroidFault = 6</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Droid electrical fault spark/failure cue.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+		</div>
+	</main>
+	<footer class="site-footer">
+		<div class="footer-inner">
+			<p>Stationeers Sensory Kit &middot; MIT Licence &middot; Generated from source XML comments.</p>
+		</div>
+	</footer>
+	<script src="./search-index.js"></script>
+	<script src="./search.js"></script>
+</body>
+</html>

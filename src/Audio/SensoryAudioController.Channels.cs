@@ -85,9 +85,8 @@ internal sealed partial class SensoryAudioController {
 
 		_bruteCooldown = 0.35f;
 		float baseVol = Mathf.Lerp(0.28f, 0.68f, snap.BruteHitIntensity);
-		if (SensoryAudioResources.PlayRandomPitched(_surfaceSource, _resources.BruteClips, baseVol * masterVol, 0.94f, 1.06f, out byte variant, out float pitch, out _)
-			&& SensoryAudioAcoustics.HasAudibleWorldAtmosphere(human)) {
-			SensoryNetwork.SendAudio(human.ReferenceId, SensoryCueKind.BruteHit, variant, pitch, baseVol);
+		if (SensoryAudioResources.PlayRandomPitched(_surfaceSource, _resources.BruteClips, baseVol * masterVol, 0.94f, 1.06f, out byte variant, out float pitch, out _)) {
+			BroadcastIfAudible(human, SensoryCueKind.BruteHit, variant, pitch, baseVol);
 		}
 
 		TryPlayWindedExhale(human, in snap, masterVol);
@@ -112,9 +111,8 @@ internal sealed partial class SensoryAudioController {
 
 		_burnCooldown = 1.65f;
 		float baseVol = Mathf.Lerp(0.58f, 1.0f, snap.BurnTickIntensity);
-		if (SensoryAudioResources.PlayRandomPitched(_surfaceSource, _resources.BurnClips, baseVol * masterVol, 0.95f, 1.06f, out byte variant, out float pitch, out _)
-			&& SensoryAudioAcoustics.HasAudibleWorldAtmosphere(human)) {
-			SensoryNetwork.SendAudio(human.ReferenceId, SensoryCueKind.BurnSizzle, variant, pitch, baseVol);
+		if (SensoryAudioResources.PlayRandomPitched(_surfaceSource, _resources.BurnClips, baseVol * masterVol, 0.95f, 1.06f, out byte variant, out float pitch, out _)) {
+			BroadcastIfAudible(human, SensoryCueKind.BurnSizzle, variant, pitch, baseVol);
 		}
 	}
 
@@ -138,6 +136,8 @@ internal sealed partial class SensoryAudioController {
 
 	/// <summary>Queues dehydration cough and cold-shiver vocal reflexes and fires them once the airway is free.</summary>
 	private void TickOrganicVocalReflexes(Human human, in SensorySnapshot snap, float dt) {
+		_lastThirst = Mathf.Clamp01(snap.Thirst);
+		_lastHypothermia = Mathf.Clamp01(snap.Hypothermia);
 		if (snap.SuppressVocalDistress || !SensoryAudioAcoustics.CanUseVocalTractForReflex(human)) {
 			ClearPendingVocalReflexes();
 			return;
@@ -231,9 +231,7 @@ internal sealed partial class SensoryAudioController {
 		float pitch = Mathf.Lerp(1.0f, 0.78f, Mathf.Max(snap.DroidPowerStrain, snap.DroidCryoStrain * 0.85f));
 		_pitchedOneShot.pitch = pitch;
 		_pitchedOneShot.PlayOneShot(_resources.DroidServo, baseVol * masterVol);
-		if (SensoryAudioAcoustics.HasAudibleWorldAtmosphere(human)) {
-			SensoryNetwork.SendAudio(human.ReferenceId, SensoryCueKind.DroidServo, 0, pitch, baseVol);
-		}
+		BroadcastIfAudible(human, SensoryCueKind.DroidServo, 0, pitch, baseVol);
 		_droidServoTimer = Mathf.Lerp(26f, 9f, servoDrive) * Random.Range(0.8f, 1.2f);
 	}
 
@@ -260,9 +258,7 @@ internal sealed partial class SensoryAudioController {
 		float baseVol = Mathf.Lerp(0.30f, 0.65f, snap.DroidFaultIntensity);
 		if (human != null) {
 			SensoryAudioAcoustics.PlayDroidElectricalFailure(human, baseVol * masterVol);
-			if (SensoryAudioAcoustics.HasAudibleWorldAtmosphere(human)) {
-				SensoryNetwork.SendAudio(human.ReferenceId, SensoryCueKind.DroidFault, 0, 1f, baseVol);
-			}
+			BroadcastIfAudible(human, SensoryCueKind.DroidFault, 0, 1f, baseVol);
 		}
 		TriggerCommsCrackle(0.55f);
 	}

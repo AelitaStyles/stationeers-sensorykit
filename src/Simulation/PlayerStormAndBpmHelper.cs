@@ -149,10 +149,7 @@ internal static class PlayerStormAndBpmHelper {
 		Atmosphere envAtmos = human.BreathingAtmosphere
 			?? (suit != null ? suit.InternalAtmosphere : null)
 			?? human.WorldAtmosphere;
-		if (envAtmos == null || envAtmos.PressureGassesAndLiquids.ToFloat() <= 0.5f) {
-			return 20f;
-		}
-		return envAtmos.Temperature.ToFloat() - 273.15f;
+		return PlayerStateHelper.TryGetAtmosphereTemperatureC(envAtmos, 0.5f, out float tempC) ? tempC : 20f;
 	}
 
 	/// <summary>Returns <c>true</c> when the suit's air canister pressure has dropped below 1 MPa.</summary>

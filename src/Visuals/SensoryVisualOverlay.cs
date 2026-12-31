@@ -53,19 +53,8 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 	private FlashParticle[] _flashes;
 
 	private Texture2D _grainTex;
-	private Texture2D _whiteTex;
 
-	// Transient physiological & sensor timers
-	private float _flinchPitch;
-	private float _flinchRoll;
-	private float _concussionPulse;
-	private float _droidFaultPulse;
-	private float _dryEyeTimer = 12f;
-	private float _dryEyeWavePhase;
-	private float _coldTearTimer = 6f;
-	private float _coldTearWavePhase;
-	private float _shiverBurstTimer;
-	private float _shiverCooldown = 5f;
+	// Discrete overlay timers
 	private float _flashSpawnTimer = 1.2f;
 	private float _tearTimer;
 	private float _tearDuration = 0.08f;
@@ -79,7 +68,6 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 		if (GameManager.IsBatchMode || _canvasRoot != null) return;
 
 		_grainTex = SensoryOverlayTextures.CreateIsoGrainTexture(GrainTexSize);
-		_whiteTex = SensoryOverlayTextures.CreateSolidWhiteTexture();
 
 		_canvasRoot = new GameObject("SensoryKit_SensoryVisualCanvas");
 		_canvasRoot.transform.SetParent(parent, worldPositionStays: false);
@@ -112,7 +100,7 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 			bandRt.anchorMax = new Vector2(1f, 0.5f);
 			bandRt.sizeDelta = new Vector2(0f, 1.5f);
 			RawImage bandImg = bandGo.GetComponent<RawImage>();
-			bandImg.texture = _whiteTex;
+			bandImg.texture = Texture2D.whiteTexture;
 			bandImg.color = SyncBandColors[i];
 			bandImg.raycastTarget = false;
 			_syncBandRects[i] = bandRt;
@@ -133,7 +121,7 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 			rt.anchorMax = new Vector2(0.5f, 0.5f);
 			rt.sizeDelta = new Vector2(3f, 3f);
 			RawImage img = fGo.GetComponent<RawImage>();
-			img.texture = _whiteTex;
+			img.texture = Texture2D.whiteTexture;
 			img.color = new Color(0.85f, 0.93f, 1f, 0f);
 			img.raycastTarget = false;
 			_flashes[i] = new FlashParticle { Image = img, Rect = rt };
@@ -141,7 +129,7 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 	}
 
 	/// <summary>
-	/// Updates discrete sensor/vitreous canvas hits and transient concussion, dry-eye, flinch, and shiver timers.
+	/// Updates discrete sensor/vitreous canvas hits and delegates camera transient timers to <see cref="SensoryCameraEffects"/>.
 	/// </summary>
 	public void Tick(in SensorySnapshot snap, float dt) {
 		if (GameManager.IsBatchMode || _canvasRoot == null) return;
@@ -155,84 +143,16 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 		float clampedDt = Mathf.Min(dt, 0.1f);
 		_rootGroup.alpha = 1f;
 
-		UpdateShockPulses(in snap, clampedDt);
-		UpdatePeriodicTearWaves(in snap, clampedDt);
+		_camera.Tick(in snap, clampedDt, intensity);
 		UpdateIsoGrain(in snap, clampedDt, intensity);
 		UpdateSyncGlitchBands(in snap, clampedDt, intensity);
 		TickRadiationFlashes(in snap, clampedDt, intensity);
-		UpdateCameraMotionTimers(in snap, clampedDt, intensity);
 	}
 
 	/// <summary>
 	/// Applies camera post-processing overrides and standing first-person motion in <c>LateUpdate</c>.
 	/// </summary>
-	public void ApplyCameraLateUpdate(in SensorySnapshot snap) {
-		var state = new SensoryCameraEffects.TransientState {
-			FlinchPitch = _flinchPitch,
-			FlinchRoll = _flinchRoll,
-			ConcussionPulse = _concussionPulse,
-			DroidFaultPulse = _droidFaultPulse,
-			DryEyeWavePhase = _dryEyeWavePhase,
-			ColdTearWavePhase = _coldTearWavePhase,
-			ShiverBurstTimer = _shiverBurstTimer
-		};
-		_camera.ApplyLateUpdate(in snap, in state);
-	}
-
-	/// <summary>
-	/// Updates and decays the transient organic concussion and Droid fault pulses from acute damage spikes.
-	/// </summary>
-	private void UpdateShockPulses(in SensorySnapshot snap, float clampedDt) {
-		if (!snap.IsRobot) {
-			float painShock = Mathf.Max(snap.BruteHitIntensity, snap.BurnTickIntensity * 0.48f);
-			if (painShock > 0.06f) {
-				_concussionPulse = Mathf.Clamp01(Mathf.Max(_concussionPulse, painShock));
-			}
-			_droidFaultPulse = 0f;
-		} else {
-			float faultSpike = Mathf.Max(
-				Mathf.Max(snap.DroidFaultIntensity, snap.StunSpikeIntensity),
-				Mathf.Max(snap.BruteHitIntensity * 0.85f, snap.BurnTickIntensity * 0.75f)
-			);
-			if (faultSpike > 0.05f) {
-				_droidFaultPulse = Mathf.Clamp01(Mathf.Max(_droidFaultPulse, faultSpike));
-			}
-			_concussionPulse = 0f;
-		}
-		_concussionPulse = Mathf.MoveTowards(_concussionPulse, 0f, clampedDt * 1.85f);
-		_droidFaultPulse = Mathf.MoveTowards(_droidFaultPulse, 0f, clampedDt * 2.60f);
-	}
-
-	/// <summary>
-	/// Advances periodic dry-eye and cold-air lacrimation blur waves that clear smoothly like a blink.
-	/// </summary>
-	private void UpdatePeriodicTearWaves(in SensorySnapshot snap, float clampedDt) {
-		// Dehydration tear-film dry-eye blur wave (< ~14% hydration; clears like a blink)
-		StepPeriodicWave(
-			active: !snap.IsRobot && !snap.IsUnconscious && snap.Thirst > 0.52f,
-			severity: snap.Thirst,
-			dt: clampedDt,
-			waveDuration: 1.6f,
-			maxCooldown: 22f,
-			minCooldown: 11f,
-			idleTimerCap: 10f,
-			ref _dryEyeWavePhase,
-			ref _dryEyeTimer
-		);
-
-		// Cold-air lacrimation (watery-eye tear swell when Human helmet is open in cold air; clears like a blink)
-		StepPeriodicWave(
-			active: !snap.IsRobot && !snap.IsZrilian && !snap.IsUnconscious && !snap.HasClosedHelmet && snap.Hypothermia > 0.22f,
-			severity: snap.Hypothermia,
-			dt: clampedDt,
-			waveDuration: 2.4f,
-			maxCooldown: 11f,
-			minCooldown: 4.5f,
-			idleTimerCap: 5f,
-			ref _coldTearWavePhase,
-			ref _coldTearTimer
-		);
-	}
+	public void ApplyCameraLateUpdate(in SensorySnapshot snap) => _camera.ApplyLateUpdate(in snap);
 
 	/// <summary>
 	/// Updates the full-screen CMOS ISO grain alpha, thermal tint, and UV scroll offset.
@@ -335,69 +255,16 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 	}
 
 	/// <summary>
-	/// Updates impact flinch offsets and cold-shiver burst timers when standing first-person motion is permitted.
-	/// </summary>
-	private void UpdateCameraMotionTimers(in SensorySnapshot snap, float clampedDt, float intensity) {
-		if (!SensoryConfig.EffectiveSensoryMotionEffects || snap.IsUnconscious || !SensoryCameraEffects.CanApplyCameraMotion()) {
-			_flinchPitch = 0f;
-			_flinchRoll = 0f;
-			_shiverBurstTimer = 0f;
-			return;
-		}
-
-		UpdateFlinchOffsets(in snap, clampedDt, intensity);
-		UpdateShiverBurst(in snap, clampedDt);
-	}
-
-	/// <summary>
-	/// Injects and exponentially damps pitch/roll flinch jolts from acute Brute or Burn hits.
-	/// </summary>
-	private void UpdateFlinchOffsets(in SensorySnapshot snap, float clampedDt, float intensity) {
-		float hit = Mathf.Max(snap.BruteHitIntensity, snap.BurnTickIntensity * 0.65f);
-		if (hit > 0.05f) {
-			float joltScale = snap.IsRobot ? 0.72f : 1.0f;
-			float rollSign = Random.value < 0.5f ? -1f : 1f;
-			_flinchPitch += Random.Range(0.6f, 1.35f) * hit * joltScale * intensity;
-			_flinchRoll += rollSign * Random.Range(0.5f, 1.25f) * hit * joltScale * intensity;
-		}
-		float damp = Mathf.Exp(-clampedDt * (snap.IsRobot ? 22.0f : 9.0f));
-		_flinchPitch *= damp;
-		_flinchRoll *= damp;
-	}
-
-	/// <summary>
-	/// Schedules intermittent hypothermic shiver tremor bursts for Humans.
-	/// </summary>
-	private void UpdateShiverBurst(in SensorySnapshot snap, float clampedDt) {
-		if (snap.IsRobot || snap.IsZrilian || snap.Hypothermia <= 0.32f) {
-			_shiverBurstTimer = 0f;
-			return;
-		}
-		if (_shiverBurstTimer > 0f) {
-			_shiverBurstTimer -= clampedDt;
-			return;
-		}
-		_shiverCooldown -= clampedDt;
-		if (_shiverCooldown <= 0f) {
-			_shiverBurstTimer = Random.Range(0.45f, 0.95f);
-			_shiverCooldown = Mathf.Lerp(9.0f, 3.2f, snap.Hypothermia) * Random.Range(0.75f, 1.25f);
-		}
-	}
-
-	/// <summary>
 	/// Restores camera overrides, hides overlays, and forgets captured post-process baselines on world teardown
 	/// so the next world captures fresh baselines from its own <see cref="CameraController"/>.
 	/// </summary>
 	public void ClearSessionState() {
 		ClearVisuals();
-		_dryEyeTimer = 12f;
-		_coldTearTimer = 6f;
-		_shiverCooldown = 5f;
 		_flashSpawnTimer = 1.2f;
 		_tearDuration = 0.08f;
 		_tearAlpha = 0f;
 		_grainScrollTimer = 0f;
-		_camera.ClearBaselines();
+		_camera.ClearSessionState();
 	}
 
 	/// <summary>
@@ -406,14 +273,8 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 	/// </summary>
 	public void ClearVisuals() {
 		_camera.RestoreOverrides();
+		_camera.ClearTransientState();
 		if (_rootGroup != null) _rootGroup.alpha = 0f;
-		_flinchPitch = 0f;
-		_flinchRoll = 0f;
-		_concussionPulse = 0f;
-		_droidFaultPulse = 0f;
-		_dryEyeWavePhase = 0f;
-		_coldTearWavePhase = 0f;
-		_shiverBurstTimer = 0f;
 		_tearTimer = 0f;
 		SetSyncBandsAlpha(0f);
 		ClearFlashPool();
@@ -444,44 +305,12 @@ internal sealed class SensoryVisualOverlay : IDisposable {
 			_canvasRoot = null;
 		}
 		if (_grainTex != null) { Object.Destroy(_grainTex); _grainTex = null; }
-		if (_whiteTex != null) { Object.Destroy(_whiteTex); _whiteTex = null; }
 		_rootGroup = null;
 		_grainImage = null;
 		_syncBandImages = null;
 		_syncBandRects = null;
 		_flashes = null;
-		_camera.ClearBaselines();
-	}
-
-	/// <summary>
-	/// Advances a periodic optical wave (dry-eye blur or cold-air lacrimation) that triggers on a
-	/// severity-scaled interval and clears smoothly like a blink.
-	/// </summary>
-	private static void StepPeriodicWave(
-		bool active,
-		float severity,
-		float dt,
-		float waveDuration,
-		float maxCooldown,
-		float minCooldown,
-		float idleTimerCap,
-		ref float wavePhase,
-		ref float timer
-	) {
-		if (!active) {
-			wavePhase = Mathf.MoveTowards(wavePhase, 0f, dt * 2f);
-			timer = Mathf.Min(timer, idleTimerCap);
-			return;
-		}
-		if (wavePhase > 0f) {
-			wavePhase = Mathf.MoveTowards(wavePhase, 0f, dt / waveDuration);
-			return;
-		}
-		timer -= dt;
-		if (timer <= 0f) {
-			wavePhase = 1f;
-			timer = Mathf.Lerp(maxCooldown, minCooldown, severity) * Random.Range(0.8f, 1.2f);
-		}
+		_camera.ClearSessionState();
 	}
 
 	/// <summary>
@@ -663,16 +492,6 @@ internal static class SensoryOverlayTextures {
 			px[i] = new Color32(v, v, v, a);
 		}
 		tex.SetPixels32(px);
-		tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
-		return tex;
-	}
-
-	/// <summary>
-	/// Generates a 1×1 solid white texture for procedural streaks and phosphenes.
-	/// </summary>
-	public static Texture2D CreateSolidWhiteTexture() {
-		Texture2D tex = new(1, 1, TextureFormat.RGBA32, mipChain: false) { name = "SensoryKit_SensoryWhite" };
-		tex.SetPixel(0, 0, Color.white);
 		tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
 		return tex;
 	}

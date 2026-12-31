@@ -32,19 +32,18 @@ internal sealed class SensoryRemoteCuePlayer {
 	/// Creates the pooled child 3D remote audio hosts under <paramref name="parent"/>.
 	/// </summary>
 	public void Initialise(Transform parent) {
-		if (GameManager.IsBatchMode || parent == null || _voices != null) return;
+		if (ModRuntime.IsHeadless || parent == null || _voices != null) return;
 		_voiceHosts = new GameObject[VoicePoolSize];
 		_voices = new AudioSource[VoicePoolSize];
 		for (int i = 0; i < VoicePoolSize; i++) {
 			GameObject host = new($"SensoryKit_SensoryRemote3DAudio_{i}");
 			host.transform.SetParent(parent, worldPositionStays: false);
-			AudioSource src = host.AddComponent<AudioSource>();
-			src.playOnAwake = false;
-			src.loop = false;
-			src.spatialBlend = 1f;
-			src.minDistance = 1.2f;
-			src.maxDistance = RemoteMaxAudibleRange;
-			src.rolloffMode = AudioRolloffMode.Logarithmic;
+			AudioSource src = SpatialAudioHelper.ConfigureSpatialSource(
+				host.AddComponent<AudioSource>(),
+				minDistance: 1.2f,
+				maxDistance: RemoteMaxAudibleRange,
+				loop: false
+			);
 			_voiceHosts[i] = host;
 			_voices[i] = src;
 		}
@@ -117,7 +116,7 @@ internal sealed class SensoryRemoteCuePlayer {
 	private bool CanAttemptRemoteCue(Human sourceHuman, out Human localHuman, out float masterVol) {
 		localHuman = null;
 		masterVol = 0f;
-		if (GameManager.IsBatchMode || _voices == null || !sourceHuman.IsAlive() || WorldManager.IsGamePaused) {
+		if (ModRuntime.IsHeadless || _voices == null || !sourceHuman.IsAlive() || WorldManager.IsGamePaused) {
 			return false;
 		}
 		masterVol = SensoryConfig.EffectiveSensoryAudioVolume;
@@ -178,7 +177,7 @@ internal sealed class SensoryRemoteCuePlayer {
 		AudioSource voice = _voices[voiceIdx];
 		if (host == null || voice == null) return;
 
-		AudioMixerGroup targetMixer = ResolveTargetMixer(resources, useOccludedMixer);
+		AudioMixerGroup targetMixer = AudioMixerHelper.ResolveWorldGroup(useOccludedMixer);
 		if (targetMixer != null && voice.outputAudioMixerGroup != targetMixer) {
 			voice.outputAudioMixerGroup = targetMixer;
 		}
@@ -191,15 +190,5 @@ internal sealed class SensoryRemoteCuePlayer {
 		voice.pitch = Mathf.Clamp(pitch, 0.5f, 1.6f);
 		voice.volume = Mathf.Clamp01(finalGain);
 		voice.Play();
-	}
-
-	/// <summary>
-	/// Selects the occluded, external, or SFX mixer group for a remote spatial cue.
-	/// </summary>
-	private static AudioMixerGroup ResolveTargetMixer(SensoryAudioResources resources, bool useOccludedMixer) {
-		if (useOccludedMixer && resources.OccludedGroup != null) {
-			return resources.OccludedGroup;
-		}
-		return resources.ExternalGroup != null ? resources.ExternalGroup : resources.SfxGroup;
 	}
 }

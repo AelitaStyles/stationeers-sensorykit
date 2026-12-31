@@ -14,4 +14,4 @@
 - **Camera restoration:** `SensoryCameraEffects` gates camera rotation offsets to standing first-person (`CanApplyCameraMotion()`) and restores `CameraColorControl` / `CameraVignette` baselines via `RestoreOverrides()` on pause, disable, vignette suppression, yield, or teardown.
 
 ## Conventions
-- Tabs, file-scoped namespace `Stationeers.SensoryKit`, `// SPDX-License-Identifier: MIT` header on `.cs` files, British English in comments/docs/UI, concise XML `<summary>` docs on all types and methods.
+- Tabs, file-scoped namespace `Stationeers.SensoryKit`, `// SPDX-License-Identifier: MIT` header on `.cs` files, British English in comments/docs/UI, concise XML `<summary>` docs on public types and members only.

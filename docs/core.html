@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>Core | Stationeers Sensory Kit</title>
+	<meta name="description" content="API reference for Core in Stationeers Sensory Kit.">
+	<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+	<a class="skip-link" href="#main-content">Skip to main content</a>
+	<header class="site-header">
+		<div class="header-inner">
+			<a class="site-brand" href="./index.html">Stationeers Sensory Kit</a>
+			<nav class="primary-nav" aria-label="Primary">
+				<ul>
+					<li><a href="./index.html">Overview</a></li>
+					<li><a href="./core.html" aria-current="page">Core</a></li>
+					<li><a href="./networking.html">Networking</a></li>
+				</ul>
+			</nav>
+		</div>
+	</header>
+	<main class="page-layout">
+		<aside class="page-toc" aria-label="On this page">
+			<p class="page-toc-title">On this page</p>
+			<ul>
+				<li><a href="#sensory-config">SensoryConfig</a></li>
+				<li><a href="#sensory-host">SensoryHost</a></li>
+				<li><a href="#sensory-preset">SensoryPreset</a></li>
+				<li><a href="#sensory-preset-flags">SensoryPresetFlags</a></li>
+			</ul>
+		</aside>
+		<div class="page-content">
+			<section class="page-intro">
+				<h1 id="main-content" tabindex="-1">Core</h1>
+				<p class="lead">Public API types in Core (4 types).</p>
+			</section>
+			<section>
+				<h2 id="sensory-config"><code>SensoryConfig</code></h2>
+				<p class="decl">public static class SensoryConfig &middot; Stationeers.SensoryKit &middot; src/Core/SensoryConfig.cs</p>
+				<p>The shared <code>[Sensory]</code> and <code>[Sensory.Custom]</code> BepInEx configuration section. Each consuming mod binds it into its own config file via <code>Bind</code>.</p>
+				<div tabindex="0" role="region" aria-labelledby="sensory-config-members" class="table-wrapper">
+					<table>
+						<caption id="sensory-config-members">SensoryConfig Members</caption>
+						<thead><tr><th scope="col">Signature</th><th scope="col">Kind</th><th scope="col">Summary</th></tr></thead>
+						<tbody>
+							<tr>
+								<td data-label="Signature"><code>public static ConfigEntry&lt;SensoryPreset&gt; ActiveSensoryPreset { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Active sensory preset.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static ConfigEntry&lt;float&gt; SensoryAudioVolume { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Volume for sensory health audio.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static ConfigEntry&lt;float&gt; SensoryVisualIntensity { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Intensity for sensory visual overlays.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static ConfigEntry&lt;bool&gt; CustomSensoryAudio { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Custom preset: enable progressive sensory audio cues.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static ConfigEntry&lt;bool&gt; CustomSensoryVisuals { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Custom preset: enable realistic visual health and damage overlays.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static ConfigEntry&lt;bool&gt; CustomSensoryTinnitus { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Custom preset: enable high-frequency tinnitus on severe stun spikes.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static ConfigEntry&lt;bool&gt; CustomSensoryMotionEffects { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Custom preset: enable camera impact flinch and cold tremor.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static ConfigEntry&lt;bool&gt; CustomSensoryRadiationFlashes { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Custom preset: enable radiation sparkles and phosphene flashes.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static bool EffectiveSensoryAudio</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Whether progressive sensory audio cues are active.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static bool EffectiveSensoryVisuals</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Whether realistic sensory visual overlays are active.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static bool EffectiveSensoryTinnitus</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Whether concussion tinnitus is active (opt-in: FullImmersion or Custom only).</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static bool EffectiveSensoryMotionEffects</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Whether camera impact flinch and cold tremor are active.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static bool EffectiveSensoryRadiationFlashes</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Whether radiation sparkles and phosphene flashes are active.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static float EffectiveSensoryAudioVolume</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Sensory audio volume multiplier after the preset is applied (0 to 1).</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static float EffectiveSensoryVisualIntensity</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">Sensory visual intensity multiplier after the preset is applied (0 to 1).</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static SensoryPresetFlags GetPresetFlags(SensoryPreset preset)</code></td>
+								<td data-label="Kind">Method</td>
+								<td data-label="Summary">Resolves the feature flags of a named <code>SensoryPreset</code>.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static void SyncCustomFromPreset(SensoryPreset preset)</code></td>
+								<td data-label="Kind">Method</td>
+								<td data-label="Summary">Copies a preset&#39;s flags into the <code>[Sensory.Custom]</code> entries, so switching to <code>SensoryPreset.Custom</code> later starts from the same values.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static void Bind(ConfigFile config)</code></td>
+								<td data-label="Kind">Method</td>
+								<td data-label="Summary">Binds all sensory entries into <code>config</code>.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public static void Reset()</code></td>
+								<td data-label="Kind">Method</td>
+								<td data-label="Summary">Drops all entry references on plugin teardown.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+			<section>
+				<h2 id="sensory-host"><code>SensoryHost</code></h2>
+				<p class="decl">public static class SensoryHost &middot; Stationeers.SensoryKit &middot; src/Core/SensoryHost.cs</p>
+				<p>Entry point wiring the sensory kit into a consuming mod: configuration, networking, lifecycle callbacks, and the persistent <code>SensoryFeedbackController</code>. Because the kit compiles into each mod&#39;s assembly, every mod owns an independent copy of this static state.</p>
+				<div tabindex="0" role="region" aria-labelledby="sensory-host-members" class="table-wrapper">
+					<table>
+						<caption id="sensory-host-members">SensoryHost Members</caption>
+						<thead><tr><th scope="col">Signature</th><th scope="col">Kind</th><th scope="col">Summary</th></tr></thead>
+						<tbody>
+							<tr>
+								<td data-label="Signature"><code>public static void Initialise( ManualLogSource log, ConfigFile config, ModLifecycle lifecycle, Mod mod, Func&lt;bool&gt; shouldYield = null )</code></td>
+								<td data-label="Kind">Method</td>
+								<td data-label="Summary">Binds the sensory config, registers lifecycle callbacks and network messages, and starts the feedback host. Call once from the plugin&#39;s <code>Awake</code>, after <code>lifecycle</code> has been cleared.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+			<section>
+				<h2 id="sensory-preset"><code>SensoryPreset</code></h2>
+				<p class="decl">public enum SensoryPreset &middot; Stationeers.SensoryKit &middot; src/Core/SensoryConfig.cs</p>
+				<p>Built-in presets for progressive sensory health and damage feedback.</p>
+				<div tabindex="0" role="region" aria-labelledby="sensory-preset-members" class="table-wrapper">
+					<table>
+						<caption id="sensory-preset-members">SensoryPreset Values</caption>
+						<thead><tr><th scope="col">Signature</th><th scope="col">Kind</th><th scope="col">Summary</th></tr></thead>
+						<tbody>
+							<tr>
+								<td data-label="Signature"><code>Off</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Disable all progressive sensory audio and visual health cues.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>Accessible</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Full progressive symptoms at gentler audio and visual intensity.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>Standard</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Balanced progressive audio and realistic visual symptoms (tinnitus off by default).</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>FullImmersion</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">All progressive audio and visual cues at full fidelity, including tinnitus, tremor, flinch, and radiation flashes.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>AudioOnly</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Progressive biological and Droid audio cues only; no visual overlays.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>VisualOnly</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Realistic visual symptom overlays only; no added sensory audio.</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>Custom</code></td>
+								<td data-label="Kind">Value</td>
+								<td data-label="Summary">Use individual toggles and sliders under the [Sensory.Custom] config section.</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+			<section>
+				<h2 id="sensory-preset-flags"><code>SensoryPresetFlags</code></h2>
+				<p class="decl">public readonly struct SensoryPresetFlags &middot; Stationeers.SensoryKit &middot; src/Core/SensoryConfig.cs</p>
+				<p>Resolved feature flags for a named <code>SensoryPreset</code>.</p>
+				<div tabindex="0" role="region" aria-labelledby="sensory-preset-flags-members" class="table-wrapper">
+					<table>
+						<caption id="sensory-preset-flags-members">SensoryPresetFlags Members</caption>
+						<thead><tr><th scope="col">Signature</th><th scope="col">Kind</th><th scope="col">Summary</th></tr></thead>
+						<tbody>
+							<tr>
+								<td data-label="Signature"><code>public bool Audio { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">-</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public bool Visuals { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">-</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public bool Tinnitus { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">-</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public bool Motion { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">-</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public bool Flashes { get; }</code></td>
+								<td data-label="Kind">Property</td>
+								<td data-label="Summary">-</td>
+							</tr>
+							<tr>
+								<td data-label="Signature"><code>public SensoryPresetFlags(bool audio, bool visuals, bool tinnitus, bool motion, bool flashes)</code></td>
+								<td data-label="Kind">Constructor</td>
+								<td data-label="Summary">-</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
+		</div>
+	</main>
+	<footer class="site-footer">
+		<div class="footer-inner">
+			<p>Stationeers Sensory Kit &middot; MIT Licence &middot; Generated from source XML comments.</p>
+		</div>
+	</footer>
+	<script src="./search-index.js"></script>
+	<script src="./search.js"></script>
+</body>
+</html>

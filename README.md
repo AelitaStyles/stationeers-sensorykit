@@ -20,13 +20,13 @@ Optional embedded `.wav` clips live under `Assets/Build/Audio/` (resource name `
 
 ## Modules
 
-- **`Core`** (`SensoryHost`, `SensoryFeedbackController`): Entry point, `AssemblyProbe`-driven companion yielding, and runtime coordinator.
+- **`Core`** (`SensoryHost`, `SensoryFeedbackController`, `SensoryConfig`): Entry point, `[Sensory]` / `[Sensory.Custom]` BepInEx config, `AssemblyProbe`-driven companion yielding, and runtime coordinator.
 - **`Visuals`** (`SensoryVisualOverlay`, `SensoryCameraEffects`): 5-channel scene-space visual overlays, radiation CMOS/phosphene flashes, and camera colour/vignette/motion overrides.
 - **`Audio`** (`SensoryAudioBundle`, `SensoryAudioMixers`, `SensoryAudioController`, `SensoryAudioAcoustics`, `SensoryAudioResources`, `SensoryRemoteCuePlayer`, `SensoryProceduralAudio`): Embedded `.wav` loader, Stationeers mixer resolution, 4-channel audio arbitration, 3D occluded remote playback, and procedural PCM synthesis.
 - **`Simulation`** (`CardiacBpmModel`, `SensoryCurves`, `SensoryState`, `PlayerStateHelper`, `PlayerStormAndBpmHelper`): Cardiac BPM model, asymmetric symptom hysteresis curves, per-frame physiological/Droid tracker, and helmet/suit/optics/storm queries.
 - **`Networking`** (`SensoryNetwork`, `SensoryAudioMessage`, `SensoryAudioCodec`): 12-byte `LaunchPadBooster` cue broadcast (via `ModKit`'s `SendToPeers`) with server ownership checks and rate limiting.
 - **`UI`** (`EcgWaveformGraphic`): Vector oscilloscope rendering live Human, Zrilian, and Droid waveforms.
-- **`Config` & `Patches`** (`SensoryConfig`, `SensoryPatches`): `[Sensory]` / `[Sensory.Custom]` BepInEx config and vanilla breathing/vocal arbitration patches.
+- **`Patches`** (`SensoryPatches`): Vanilla breathing/vocal arbitration patches.
 
 ## Contributing
 

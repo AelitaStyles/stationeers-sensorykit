@@ -296,8 +296,6 @@ internal sealed class SensoryStateTracker {
 		DamageSpikes spikes = default;
 		if (_hasPrevSample) {
 			float dBurn = dmg.Burn - _prevBurn;
-			UpdateBurnAccumulator(dBurn, clampedDt);
-
 			SensoryCurves.ComputeDamageSpikes(
 				isRobot,
 				dmg.Brute - _prevBrute,
@@ -312,7 +310,7 @@ internal sealed class SensoryStateTracker {
 				out float droidFault
 			);
 
-			burnSpike = ResolveAccumulatedBurnSpike(burnSpike);
+			burnSpike = ResolveAccumulatedBurnSpike(ref _burnAccum, dBurn, clampedDt, burnSpike, scale: 1f);
 			spikes = new DamageSpikes {
 				Brute = bruteSpike,
 				Burn = burnSpike,
@@ -333,31 +331,32 @@ internal sealed class SensoryStateTracker {
 		return spikes;
 	}
 
-	/// <summary>Accumulates small per-frame burn increments so continuous heat damage still triggers sizzles.</summary>
-	private void UpdateBurnAccumulator(float dBurn, float clampedDt) =>
-		StepBurnAccumulator(ref _burnAccum, dBurn, clampedDt);
-
-	private static void StepBurnAccumulator(ref float accum, float dBurn, float dt) {
+	/// <summary>
+	/// Accumulates small per-frame burn increments and promotes them into a discrete burn spike
+	/// once the rolling threshold is reached (shared between body and worn-gear burn tracking).
+	/// </summary>
+	private static float ResolveAccumulatedBurnSpike(
+		ref float accum,
+		float dBurn,
+		float dt,
+		float directSpike,
+		float scale
+	) {
 		if (dBurn > 0.001f) {
 			accum += dBurn;
 		} else {
 			accum = Mathf.MoveTowards(accum, 0f, dt * 0.5f);
 		}
-	}
-
-	/// <summary>Promotes accumulated low-rate burn damage into a discrete burn spike once threshold is reached.</summary>
-	private float ResolveAccumulatedBurnSpike(float burnSpike) {
-		// Catch continuous low-per-frame burn ticks (e.g. lava or hot atmosphere) via rolling accumulator.
-		if (burnSpike <= 0f && _burnAccum >= 0.35f) {
-			float spike = Mathf.Clamp(_burnAccum / 5f, 0.35f, 1f);
-			_burnAccum = 0f;
+		if (directSpike > 0f) {
+			accum = 0f;
+			return Mathf.Max(directSpike, 0.35f) * scale;
+		}
+		if (accum >= 0.35f) {
+			float spike = Mathf.Clamp(accum / 5f, 0.35f, 1f) * scale;
+			accum = 0f;
 			return spike;
 		}
-		if (burnSpike > 0f) {
-			_burnAccum = 0f;
-			return Mathf.Max(burnSpike, 0.35f);
-		}
-		return burnSpike;
+		return 0f;
 	}
 
 	/// <summary>Evaluates and smooths all organic physiological symptom channels for the current frame.</summary>
@@ -631,7 +630,7 @@ internal sealed class SensoryStateTracker {
 		if (dBrute > 0.75f) {
 			gearBruteSpike = Mathf.Clamp01(dBrute / 18f) * 0.65f;
 		}
-		gearBurnSpike = UpdateGearBurnSpike(dBurn, dt);
+		gearBurnSpike = ResolveAccumulatedBurnSpike(ref _gearBurnAccum, dBurn, dt, directSpike: 0f, scale: 0.55f);
 	}
 
 	/// <summary>Computes a combined identity signature for the currently worn suit and helmet.</summary>
@@ -646,15 +645,5 @@ internal sealed class SensoryStateTracker {
 		if (!thing.IsAlive() || thing.DamageState == null) return;
 		brute += thing.DamageState.Brute;
 		burn += thing.DamageState.Burn;
-	}
-
-	/// <summary>Accumulates small suit/helmet burn ticks and emits an attenuated scorch spike when due.</summary>
-	private float UpdateGearBurnSpike(float dBurn, float dt) {
-		StepBurnAccumulator(ref _gearBurnAccum, dBurn, dt);
-		if (_gearBurnAccum < 0.35f) return 0f;
-
-		float spike = Mathf.Clamp(_gearBurnAccum / 5f, 0.35f, 1f) * 0.55f;
-		_gearBurnAccum = 0f;
-		return spike;
 	}
 }

@@ -9,6 +9,7 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Entities;
 using LaunchPadBooster.Networking;
 using Stationeers.ModKit;
+using Stationeers.ModKit.Networking;
 
 namespace Stationeers.SensoryKit;
 
@@ -32,10 +33,13 @@ public sealed class SensoryAudioMessage : INetworkMessage {
 	/// <summary>Volume quantised by <see cref="SensoryAudioCodec.EncodeVolume"/>.</summary>
 	public byte VolumeByte { get; set; }
 
+	private static readonly CooldownRateLimiter<(long ClientId, SensoryCueKind Kind)> RelayRateLimiter =
+		new(minIntervalSeconds: 0.18, staleEntrySeconds: 60.0, pruneThreshold: 64);
+
 	/// <summary>
 	/// Clears server-side relay rate-limit tracking on world teardown.
 	/// </summary>
-	internal static void ClearSessionState() => SensoryRelayRateLimiter.Clear();
+	internal static void ClearSessionState() => RelayRateLimiter.Clear();
 
 	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
@@ -79,14 +83,13 @@ public sealed class SensoryAudioMessage : INetworkMessage {
 	/// </summary>
 	private bool TryValidateAndRecordRelay(long clientId, Human sourceHuman) =>
 		SenderOwnsEntity(clientId, sourceHuman)
-		&& SensoryRelayRateLimiter.TryRecord(clientId, CueKind, Stopwatch.GetTimestamp());
+		&& RelayRateLimiter.TryAcquire((clientId, CueKind), Stopwatch.GetTimestamp());
 
 	/// <summary>
 	/// Returns <c>true</c> if <paramref name="clientId"/> owns <paramref name="sourceHuman"/> via registered character or brain client id.
 	/// </summary>
 	private bool SenderOwnsEntity(long clientId, Human sourceHuman) {
-		Human senderHuman = Client.Find(clientId)?.RegisteredHuman;
-		if (senderHuman.IsAlive() && senderHuman.ReferenceId == EntityId) {
+		if (HeldItemValidation.TryResolveAliveSender(clientId, out Human senderHuman) && senderHuman.ReferenceId == EntityId) {
 			return true;
 		}
 		return clientId >= 0 && sourceHuman.OrganBrain != null && sourceHuman.OrganBrain.ClientId == (ulong)clientId;
@@ -96,7 +99,7 @@ public sealed class SensoryAudioMessage : INetworkMessage {
 	/// Plays the decoded cue locally on non-headless builds when it originated from another player.
 	/// </summary>
 	private void TryPlayLocalRemoteCue(Human sourceHuman) {
-		if (GameManager.IsBatchMode || ReferenceEquals(sourceHuman, InventoryManager.ParentHuman)) {
+		if (ModRuntime.IsHeadless || ReferenceEquals(sourceHuman, InventoryManager.ParentHuman)) {
 			return;
 		}
 		SensoryFeedbackController.PlayRemoteCue(

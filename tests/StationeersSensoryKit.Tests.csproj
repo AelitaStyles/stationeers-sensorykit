@@ -5,25 +5,13 @@
 -->
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
-		<RollForward>Major</RollForward>
-		<IsPackable>false</IsPackable>
-		<IsTestProject>true</IsTestProject>
-		<LangVersion>latest</LangVersion>
-		<Nullable>disable</Nullable>
-		<ImplicitUsings>disable</ImplicitUsings>
+		<TestKitUnityCore>true</TestKitUnityCore>
 	</PropertyGroup>
 
-	<ItemGroup>
-		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-		<PackageReference Include="xunit" Version="2.9.3" />
-		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
-			<PrivateAssets>all</PrivateAssets>
-			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-		</PackageReference>
-	</ItemGroup>
+	<Import Project="../../stationeers-testkit/StationeersTestKit.props" />
 
 	<ItemGroup>
+		<Compile Include="..\..\stationeers-modkit\src\Core\RateLimiters.cs" Link="Production\ModKit\RateLimiters.cs" />
 		<Compile Include="..\src\Simulation\CardiacBpmModel.cs" Link="Production\CardiacBpmModel.cs" />
 		<Compile Include="..\src\Simulation\SensoryCurves.cs" Link="Production\SensoryCurves.cs" />
 		<Compile Include="..\src\Audio\SensoryProceduralAudio.cs" Link="Production\SensoryProceduralAudio.cs" />

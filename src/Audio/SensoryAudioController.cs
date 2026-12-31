@@ -61,6 +61,8 @@ internal sealed partial class SensoryAudioController : IDisposable {
 	private bool _pendingShiver;
 	private float _pendingCoughVol;
 	private float _pendingShiverVol;
+	private float _lastThirst;
+	private float _lastHypothermia;
 
 	private static SensoryAudioController _activeInstance;
 	private static float _suppressBreathUntil;
@@ -260,7 +262,16 @@ internal sealed partial class SensoryAudioController : IDisposable {
 		_submersionCrackleTimer = 4f;
 		_pendingCough = false;
 		_pendingShiver = false;
+		_lastThirst = 0f;
+		_lastHypothermia = 0f;
 		ResetBreathSuppression();
+	}
+
+	/// <summary>Broadcasts an external sensory cue to multiplayer peers when the player's atmosphere carries sound.</summary>
+	private static void BroadcastIfAudible(Human human, SensoryCueKind cueKind, byte variant, float pitch, float baseVolume) {
+		if (human != null && SensoryAudioAcoustics.HasAudibleWorldAtmosphere(human)) {
+			SensoryNetwork.SendAudio(human.ReferenceId, cueKind, variant, pitch, baseVolume);
+		}
 	}
 
 	/// <summary>

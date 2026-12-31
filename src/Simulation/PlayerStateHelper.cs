@@ -123,6 +123,18 @@ internal static class PlayerStateHelper {
 	}
 
 	/// <summary>
+	/// Reads <paramref name="atmos"/> temperature in Celsius when its total pressure exceeds <paramref name="minPressureKpa"/>.
+	/// </summary>
+	public static bool TryGetAtmosphereTemperatureC(Atmosphere atmos, float minPressureKpa, out float tempC) {
+		tempC = 20f;
+		if (atmos == null || atmos.PressureGassesAndLiquids.ToFloat() <= minPressureKpa) {
+			return false;
+		}
+		tempC = atmos.Temperature.ToFloat() - 273.15f;
+		return true;
+	}
+
+	/// <summary>
 	/// Reads the effective breathing/environmental temperature in Celsius when pressure exceeds 0.25 kPa.
 	/// </summary>
 	public static bool TryGetEffectiveTemperatureC(Human human, bool hasClosedHelmet, out float tempC) {
@@ -132,12 +144,7 @@ internal static class PlayerStateHelper {
 		Atmosphere atmos = hasClosedHelmet
 			? (human.BreathingAtmosphere ?? human.WorldAtmosphere)
 			: human.WorldAtmosphere;
-		if (atmos == null || atmos.PressureGassesAndLiquids.ToFloat() <= 0.25f) {
-			return false;
-		}
-
-		tempC = atmos.Temperature.ToFloat() - 273.15f;
-		return true;
+		return TryGetAtmosphereTemperatureC(atmos, 0.25f, out tempC);
 	}
 
 	/// <summary>

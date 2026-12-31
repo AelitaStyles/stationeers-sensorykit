@@ -1,56 +1,58 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System;
+using Stationeers.ModKit;
 using Xunit;
 
 namespace Stationeers.SensoryKit.Tests;
 
 /// <summary>
-/// Unit tests for <see cref="SensoryRelayRateLimiter"/> monotonic tick windows, pruning, and session resets.
+/// Unit tests verifying <see cref="CooldownRateLimiter{TKey}"/> behaviour for sensory cue relay windows.
 /// </summary>
-public sealed class SensoryAudioRateLimitTests : IDisposable {
-	public SensoryAudioRateLimitTests() => SensoryRelayRateLimiter.Clear();
-
-	public void Dispose() => SensoryRelayRateLimiter.Clear();
+public sealed class SensoryAudioRateLimitTests {
+	private static CooldownRateLimiter<(long ClientId, SensoryCueKind Kind)> CreateLimiter() =>
+		new(minIntervalSeconds: 0.18, staleEntrySeconds: 60.0, pruneThreshold: 64);
 
 	[Fact]
-	public void TryRecord_EnforcesPerClientAndPerCueWindow() {
+	public void TryAcquire_EnforcesPerClientAndPerCueWindow() {
+		var limiter = CreateLimiter();
 		long t0 = 10_000_000L;
-		long halfWindow = SensoryRelayRateLimiter.MinIntervalTicks / 2;
-		long fullWindow = SensoryRelayRateLimiter.MinIntervalTicks;
+		long halfWindow = limiter.MinIntervalTicks / 2;
+		long fullWindow = limiter.MinIntervalTicks;
 
-		Assert.True(SensoryRelayRateLimiter.TryRecord(1L, SensoryCueKind.DryCough, t0));
-		Assert.False(SensoryRelayRateLimiter.TryRecord(1L, SensoryCueKind.DryCough, t0 + halfWindow));
+		Assert.True(limiter.TryAcquire((1L, SensoryCueKind.DryCough), t0));
+		Assert.False(limiter.TryAcquire((1L, SensoryCueKind.DryCough), t0 + halfWindow));
 
 		// Distinct cue kind on same client and distinct client on same cue are independent.
-		Assert.True(SensoryRelayRateLimiter.TryRecord(1L, SensoryCueKind.ColdShiver, t0 + halfWindow));
-		Assert.True(SensoryRelayRateLimiter.TryRecord(2L, SensoryCueKind.DryCough, t0 + halfWindow));
+		Assert.True(limiter.TryAcquire((1L, SensoryCueKind.ColdShiver), t0 + halfWindow));
+		Assert.True(limiter.TryAcquire((2L, SensoryCueKind.DryCough), t0 + halfWindow));
 
 		// Allowed again once the full interval elapses.
-		Assert.True(SensoryRelayRateLimiter.TryRecord(1L, SensoryCueKind.DryCough, t0 + fullWindow));
+		Assert.True(limiter.TryAcquire((1L, SensoryCueKind.DryCough), t0 + fullWindow));
 	}
 
 	[Fact]
-	public void TryRecord_AllowsResetAfterBackwardsClockJump() {
+	public void TryAcquire_AllowsResetAfterBackwardsClockJump() {
+		var limiter = CreateLimiter();
 		long t0 = 100_000_000L;
-		Assert.True(SensoryRelayRateLimiter.TryRecord(7L, SensoryCueKind.BruteHit, t0));
-		Assert.True(SensoryRelayRateLimiter.TryRecord(7L, SensoryCueKind.BruteHit, t0 - 5000L));
+		Assert.True(limiter.TryAcquire((7L, SensoryCueKind.BruteHit), t0));
+		Assert.True(limiter.TryAcquire((7L, SensoryCueKind.BruteHit), t0 - 5000L));
 	}
 
 	[Fact]
-	public void TryRecord_PrunesStaleEntriesAtThresholdAndClearEmptiesTable() {
+	public void TryAcquire_PrunesStaleEntriesAtThresholdAndClearEmptiesTable() {
+		var limiter = CreateLimiter();
 		long t0 = 1_000_000L;
-		for (int i = 0; i < SensoryRelayRateLimiter.PruneThresholdEntries; i++) {
-			Assert.True(SensoryRelayRateLimiter.TryRecord(i + 1L, SensoryCueKind.DryCough, t0));
+		for (int i = 0; i < limiter.PruneThreshold; i++) {
+			Assert.True(limiter.TryAcquire((i + 1L, SensoryCueKind.DryCough), t0));
 		}
-		Assert.Equal(SensoryRelayRateLimiter.PruneThresholdEntries, SensoryRelayRateLimiter.TrackedCount);
+		Assert.Equal(limiter.PruneThreshold, limiter.TrackedCount);
 
-		long staleTime = t0 + SensoryRelayRateLimiter.StaleEntryTicks + 1L;
-		Assert.True(SensoryRelayRateLimiter.TryRecord(999L, SensoryCueKind.BurnSizzle, staleTime));
-		Assert.Equal(1, SensoryRelayRateLimiter.TrackedCount);
+		long staleTime = t0 + limiter.StaleEntryTicks + 1L;
+		Assert.True(limiter.TryAcquire((999L, SensoryCueKind.BurnSizzle), staleTime));
+		Assert.Equal(1, limiter.TrackedCount);
 
-		SensoryRelayRateLimiter.Clear();
-		Assert.Equal(0, SensoryRelayRateLimiter.TrackedCount);
+		limiter.Clear();
+		Assert.Equal(0, limiter.TrackedCount);
 	}
 }

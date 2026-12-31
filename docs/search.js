@@ -34,31 +34,55 @@
 		var container = document.createElement("search");
 		container.className = "site-search";
 
+		var label = document.createElement("label");
+		label.className = "visually-hidden";
+		label.setAttribute("for", "docs-search-input");
+		label.textContent = "Search documentation";
+
 		var input = document.createElement("input");
+		input.id = "docs-search-input";
 		input.type = "search";
 		input.placeholder = "Search docs\u2026 (/)";
-		input.setAttribute("aria-label", "Search documentation");
+		input.setAttribute("role", "combobox");
+		input.setAttribute("aria-autocomplete", "list");
 		input.setAttribute("autocomplete", "off");
 		input.setAttribute("spellcheck", "false");
 		input.setAttribute("aria-expanded", "false");
 		input.setAttribute("aria-controls", "docs-search-results");
 
+		var status = document.createElement("span");
+		status.className = "visually-hidden";
+		status.setAttribute("aria-live", "polite");
+		status.setAttribute("aria-atomic", "true");
+
 		var list = document.createElement("ul");
 		list.id = "docs-search-results";
 		list.className = "search-results";
 		list.setAttribute("role", "listbox");
+		list.setAttribute("aria-label", "Search results");
 		list.hidden = true;
 
+		container.appendChild(label);
 		container.appendChild(input);
+		container.appendChild(status);
 		container.appendChild(list);
 		headerInner.appendChild(container);
 
 		var activeIndex = -1;
 		var currentLinks = [];
+		var announceTimer = 0;
+
+		function announce(text) {
+			window.clearTimeout(announceTimer);
+			announceTimer = window.setTimeout(function () {
+				status.textContent = text;
+			}, 250);
+		}
 
 		function closeResults() {
 			list.hidden = true;
 			input.setAttribute("aria-expanded", "false");
+			input.removeAttribute("aria-activedescendant");
 			activeIndex = -1;
 		}
 
@@ -70,6 +94,7 @@
 			activeIndex = (nextIndex + currentLinks.length) % currentLinks.length;
 			var el = currentLinks[activeIndex];
 			el.setAttribute("aria-selected", "true");
+			input.setAttribute("aria-activedescendant", el.id);
 			el.scrollIntoView({ block: "nearest" });
 		}
 
@@ -78,9 +103,11 @@
 			list.textContent = "";
 			currentLinks = [];
 			activeIndex = -1;
+			input.removeAttribute("aria-activedescendant");
 
 			if (!query) {
 				closeResults();
+				announce("");
 				return;
 			}
 
@@ -97,19 +124,22 @@
 				return b.score - a.score || a.entry.title.length - b.entry.title.length;
 			});
 
-			var top = matches.slice(0, 10);
+			var top = matches.slice(0, 12);
 			if (top.length === 0) {
 				var empty = document.createElement("li");
 				empty.className = "search-empty";
 				empty.textContent = "No matches.";
 				list.appendChild(empty);
+				announce("No documentation matches.");
 			} else {
 				for (var k = 0; k < top.length; k++) {
 					var item = top[k].entry;
 					var li = document.createElement("li");
-					li.setAttribute("role", "option");
+					li.setAttribute("role", "none");
 
 					var a = document.createElement("a");
+					a.id = "docs-search-opt-" + k;
+					a.setAttribute("role", "option");
 					a.href = item.href;
 
 					var head = document.createElement("span");
@@ -139,6 +169,7 @@
 					list.appendChild(li);
 					currentLinks.push(a);
 				}
+				announce(matches.length + (matches.length === 1 ? " match." : " matches."));
 			}
 
 			list.hidden = false;
@@ -156,6 +187,9 @@
 		});
 
 		input.addEventListener("keydown", function (e) {
+			if (e.isComposing || e.keyCode === 229) {
+				return;
+			}
 			if (e.key === "Escape") {
 				closeResults();
 				input.blur();

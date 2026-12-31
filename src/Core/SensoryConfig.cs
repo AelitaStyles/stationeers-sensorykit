@@ -33,6 +33,25 @@ public enum SensoryPreset {
 }
 
 /// <summary>
+/// Resolved feature flags for a named <see cref="SensoryPreset"/>.
+/// </summary>
+public readonly struct SensoryPresetFlags {
+	public bool Audio { get; }
+	public bool Visuals { get; }
+	public bool Tinnitus { get; }
+	public bool Motion { get; }
+	public bool Flashes { get; }
+
+	public SensoryPresetFlags(bool audio, bool visuals, bool tinnitus, bool motion, bool flashes) {
+		Audio = audio;
+		Visuals = visuals;
+		Tinnitus = tinnitus;
+		Motion = motion;
+		Flashes = flashes;
+	}
+}
+
+/// <summary>
 /// The shared <c>[Sensory]</c> and <c>[Sensory.Custom]</c> BepInEx configuration section.
 /// Each consuming mod binds it into its own config file via <see cref="Bind"/>.
 /// </summary>
@@ -66,52 +85,24 @@ public static class SensoryConfig {
 	private static SensoryPreset Preset => ActiveSensoryPreset?.Value ?? SensoryPreset.Standard;
 
 	/// <summary>Whether progressive sensory audio cues are active.</summary>
-	public static bool EffectiveSensoryAudio {
-		get {
-			if (Preset == SensoryPreset.Custom) return CustomSensoryAudio?.Value ?? true;
-			GetPresetFlags(Preset, out bool audio, out _, out _, out _, out _);
-			return audio;
-		}
-	}
+	public static bool EffectiveSensoryAudio =>
+		Preset == SensoryPreset.Custom ? (CustomSensoryAudio?.Value ?? true) : GetPresetFlags(Preset).Audio;
 
 	/// <summary>Whether realistic sensory visual overlays are active.</summary>
-	public static bool EffectiveSensoryVisuals {
-		get {
-			if (Preset == SensoryPreset.Custom) return CustomSensoryVisuals?.Value ?? true;
-			GetPresetFlags(Preset, out _, out bool visuals, out _, out _, out _);
-			return visuals;
-		}
-	}
+	public static bool EffectiveSensoryVisuals =>
+		Preset == SensoryPreset.Custom ? (CustomSensoryVisuals?.Value ?? true) : GetPresetFlags(Preset).Visuals;
 
 	/// <summary>Whether concussion tinnitus is active (opt-in: FullImmersion or Custom only).</summary>
-	public static bool EffectiveSensoryTinnitus {
-		get {
-			if (!EffectiveSensoryAudio) return false;
-			if (Preset == SensoryPreset.Custom) return CustomSensoryTinnitus?.Value ?? false;
-			GetPresetFlags(Preset, out _, out _, out bool tinnitus, out _, out _);
-			return tinnitus;
-		}
-	}
+	public static bool EffectiveSensoryTinnitus =>
+		EffectiveSensoryAudio && (Preset == SensoryPreset.Custom ? (CustomSensoryTinnitus?.Value ?? false) : GetPresetFlags(Preset).Tinnitus);
 
 	/// <summary>Whether camera impact flinch and cold tremor are active.</summary>
-	public static bool EffectiveSensoryMotionEffects {
-		get {
-			if (!EffectiveSensoryVisuals) return false;
-			if (Preset == SensoryPreset.Custom) return CustomSensoryMotionEffects?.Value ?? true;
-			GetPresetFlags(Preset, out _, out _, out _, out bool motion, out _);
-			return motion;
-		}
-	}
+	public static bool EffectiveSensoryMotionEffects =>
+		EffectiveSensoryVisuals && (Preset == SensoryPreset.Custom ? (CustomSensoryMotionEffects?.Value ?? true) : GetPresetFlags(Preset).Motion);
 
 	/// <summary>Whether radiation sparkles and phosphene flashes are active.</summary>
-	public static bool EffectiveSensoryRadiationFlashes {
-		get {
-			if (!EffectiveSensoryVisuals) return false;
-			if (Preset == SensoryPreset.Custom) return CustomSensoryRadiationFlashes?.Value ?? true;
-			GetPresetFlags(Preset, out _, out _, out _, out _, out bool flashes);
-			return flashes;
-		}
-	}
+	public static bool EffectiveSensoryRadiationFlashes =>
+		EffectiveSensoryVisuals && (Preset == SensoryPreset.Custom ? (CustomSensoryRadiationFlashes?.Value ?? true) : GetPresetFlags(Preset).Flashes);
 
 	/// <summary>Sensory audio volume multiplier after the preset is applied (0 to 1).</summary>
 	public static float EffectiveSensoryAudioVolume {
@@ -138,20 +129,13 @@ public static class SensoryConfig {
 	/// <summary>
 	/// Resolves the feature flags of a named <see cref="SensoryPreset"/>.
 	/// </summary>
-	public static void GetPresetFlags(
-		SensoryPreset preset,
-		out bool audio,
-		out bool visuals,
-		out bool tinnitus,
-		out bool motion,
-		out bool flashes
-	) {
-		audio = preset is not (SensoryPreset.Off or SensoryPreset.VisualOnly);
-		visuals = preset is not (SensoryPreset.Off or SensoryPreset.AudioOnly);
-		tinnitus = preset == SensoryPreset.FullImmersion;
-		motion = preset is SensoryPreset.Standard or SensoryPreset.FullImmersion or SensoryPreset.VisualOnly;
-		flashes = preset is SensoryPreset.Standard or SensoryPreset.FullImmersion or SensoryPreset.VisualOnly;
-	}
+	public static SensoryPresetFlags GetPresetFlags(SensoryPreset preset) => new(
+		audio: preset is not (SensoryPreset.Off or SensoryPreset.VisualOnly),
+		visuals: preset is not (SensoryPreset.Off or SensoryPreset.AudioOnly),
+		tinnitus: preset == SensoryPreset.FullImmersion,
+		motion: preset is SensoryPreset.Standard or SensoryPreset.FullImmersion or SensoryPreset.VisualOnly,
+		flashes: preset is SensoryPreset.Standard or SensoryPreset.FullImmersion or SensoryPreset.VisualOnly
+	);
 
 	/// <summary>
 	/// Copies a preset's flags into the <c>[Sensory.Custom]</c> entries, so switching to
@@ -159,12 +143,12 @@ public static class SensoryConfig {
 	/// </summary>
 	public static void SyncCustomFromPreset(SensoryPreset preset) {
 		if (preset == SensoryPreset.Custom) return;
-		GetPresetFlags(preset, out bool audio, out bool visuals, out bool tinnitus, out bool motion, out bool flashes);
-		if (CustomSensoryAudio != null) CustomSensoryAudio.Value = audio;
-		if (CustomSensoryVisuals != null) CustomSensoryVisuals.Value = visuals;
-		if (CustomSensoryTinnitus != null) CustomSensoryTinnitus.Value = tinnitus;
-		if (CustomSensoryMotionEffects != null) CustomSensoryMotionEffects.Value = motion;
-		if (CustomSensoryRadiationFlashes != null) CustomSensoryRadiationFlashes.Value = flashes;
+		SensoryPresetFlags flags = GetPresetFlags(preset);
+		if (CustomSensoryAudio != null) CustomSensoryAudio.Value = flags.Audio;
+		if (CustomSensoryVisuals != null) CustomSensoryVisuals.Value = flags.Visuals;
+		if (CustomSensoryTinnitus != null) CustomSensoryTinnitus.Value = flags.Tinnitus;
+		if (CustomSensoryMotionEffects != null) CustomSensoryMotionEffects.Value = flags.Motion;
+		if (CustomSensoryRadiationFlashes != null) CustomSensoryRadiationFlashes.Value = flags.Flashes;
 	}
 
 	/// <summary>
